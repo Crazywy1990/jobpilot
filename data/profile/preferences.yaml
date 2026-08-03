@@ -1,0 +1,16 @@
+# Synthetic persona for program use - replace with real values in a local,
+# uncommitted copy (data/profile/private/) when using JobPilot for yourself.
+name: Jordan Lee
+target_titles:
+  - Data Analyst
+  - Business Intelligence Analyst
+industries:
+  - Technology
+  - Healthcare
+locations:
+  - Pittsburgh, PA
+  - Remote
+country: us
+work_arrangement: [remote, hybrid]
+salary_min: 85000
+salary_max: 120000

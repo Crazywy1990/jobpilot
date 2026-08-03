@@ -1,0 +1,15 @@
+# JobPilot configuration
+search:
+  sources: [adzuna, usajobs]   # ladder order for --live; cache is automatic fallback
+  results_per_source: 20
+  days_back: 7
+models:
+  # OpenRouter model for fit rationales (used only with --llm).
+  # Pick a current :free model from https://openrouter.ai/models?q=free
+  rationale: deepseek/deepseek-chat:free
+  rationale_top_n: 3
+paths:
+  preferences: data/profile/preferences.yaml
+  master_resume: data/profile/master_resume.md
+  cache: data/cache/sample_postings.json
+  seen_db: data/cache/seen_postings.json
