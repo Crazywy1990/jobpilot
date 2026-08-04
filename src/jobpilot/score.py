@@ -80,7 +80,8 @@ def llm_rationale(p: Posting, prefs: dict, resume_text: str, model: str) -> str 
     try:
         resp = requests.post(OPENROUTER_URL, timeout=60,
             headers={"Authorization": f"Bearer {key}"},
-            json={"model": model, "max_tokens": 120,
+            json={"model": model, "max_tokens": 600,
+                  "reasoning": {"effort": "medium", "exclude": True},
                   "messages": [{"role": "user", "content": prompt}]})
         resp.raise_for_status()
         return resp.json()["choices"][0]["message"]["content"].strip()

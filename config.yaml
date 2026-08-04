@@ -6,7 +6,7 @@ search:
 models:
   # OpenRouter model for fit rationales (used only with --llm).
   # Pick a current :free model from https://openrouter.ai/models?q=free
-  rationale: deepseek/deepseek-chat:free
+  rationale: nvidia/nemotron-3-ultra-550b-a55b:free
   rationale_top_n: 3
 paths:
   preferences: data/profile/preferences.yaml
