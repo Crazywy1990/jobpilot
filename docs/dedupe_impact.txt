@@ -1,0 +1,28 @@
+JobPilot - semantic near-duplicate collapsing
+Generated 2026-08-09 | backend: lexical fallback (ChromaDB on dev machine)
+
+Problem observed in a live Adzuna run: the same Credit Portfolio Management
+role was listed twice, once by 'PNC Bank' and once by 'PNC'. Exact
+title+company dedupe cannot catch this - the strings differ.
+
+=== Run 1: collapse happens ===
+
+=== JobPilot run ===
+  [offline] 8 cached postings loaded
+  7 new after exact dedupe (1 already seen/duplicate)
+  [dedupe] merged 1 near-duplicate(s) into "Portfolio Analytics & Strategy Analyst Senior - PNC Bank" (sim 0.692, lexical)
+           - Portfolio Analytics and Strategy Analyst, Senior - PNC
+  6 postings after semantic collapse
+
+=== Pairwise similarity across all 8 postings (lexical backend) ===
+  0.696  PNC Bank                   <-> PNC
+  0.265  Riverstone Insurance       <-> NovaCare Health
+  0.254  Riverstone Insurance       <-> TrailForge Outdoors
+  0.197  NovaCare Health            <-> Keystone Logistics
+
+  The duplicate pair is separated from every other pair by a wide margin,
+  which is what makes a threshold safe here.
+
+=== Run 2: the merged twin is remembered too, not resurfaced ===
+  [offline] 8 cached postings loaded
+  0 new after exact dedupe (8 already seen/duplicate)

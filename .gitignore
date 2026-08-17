@@ -6,3 +6,14 @@ venv/
 data/profile/private/
 outputs/
 .DS_Store
+.idea/
+data/cache/jobpilot.db
+data/cache/index/
+*.module2-backup*
+config.yaml.yours-*
+_notes_local/
+SETUP.md
+WEEK2_NOTES.md
+CATCHUP_NOTES.md
+VERIFY.md
+scripts/capture_evidence.sh

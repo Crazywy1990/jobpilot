@@ -14,6 +14,7 @@ import re
 
 import requests
 
+from . import retrieval as rt
 from .models import Posting, FitScore
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
@@ -63,24 +64,121 @@ def heuristic_score(p: Posting, prefs: dict, resume_text: str) -> FitScore:
     return FitScore(posting_id=p.id, score=score, rationale=rationale, flags=flags)
 
 
-def llm_rationale(p: Posting, prefs: dict, resume_text: str, model: str) -> str | None:
+def rag_skill_score(p: Posting, index_path: str, k: int = 4,
+                    min_sim: float = 0.25):
+    """Retrieval-grounded skill score (Module 3).
+
+    Replaces raw keyword overlap: each JD requirement is matched against the
+    resume index semantically. Score = how well requirements are covered by
+    actual resume evidence. Returns (points_0_40, evidence_records).
+    """
+    from .retrieval import evidence_for_jd
+    recs = evidence_for_jd(p.description, index_path, k=k, min_sim=min_sim)
+    if not recs:
+        return None, []
+    coverage = sum(r["best_sim"] for r in recs) / len(recs)
+    return round(40 * min(coverage * 1.6, 1.0), 1), recs
+
+
+def heuristic_score_rag(p: Posting, prefs: dict, resume_text: str,
+                        index_path: str, k: int = 4, min_sim: float = 0.25):
+    """Heuristic score with the skill component replaced by retrieval."""
+    fs = heuristic_score(p, prefs, resume_text)
+    pts, recs = rag_skill_score(p, index_path, k=k, min_sim=min_sim)
+    if pts is None:
+        return fs, []
+    # recompute: swap keyword skill points for retrieval-grounded points
+    old_skill = float(fs.rationale.split("skills ")[1].split("/")[0])
+    fs.score = round(fs.score - old_skill + pts, 1)
+    fs.rationale = fs.rationale.replace(f"skills {old_skill:.0f}/40",
+                                        f"skills(RAG) {pts:.0f}/40")
+    uncovered = [r["requirement"][:70] for r in recs if r["best_sim"] == 0.0]
+    if uncovered:
+        fs.flags.append(f"no_evidence_for_{len(uncovered)}_requirements")
+    return fs, recs
+
+
+def grounded_score(p: Posting, prefs: dict, resume_text: str, index_path: str,
+                   k: int = 4, min_sim: float = 0.25, prefer: str = "chroma") -> FitScore:
+    """Fit score with the skills component replaced by retrieval coverage.
+
+    Instead of counting shared words between the JD and the resume, we ask:
+    for each requirement in this posting, is there resume evidence that
+    semantically supports it? Coverage = share of requirements with evidence
+    above the similarity threshold. Requirements with no evidence are recorded
+    as explicit gaps rather than silently lowering a number.
+    """
+    base = heuristic_score(p, prefs, resume_text)          # title/location/salary reused
+    recs = rt.evidence_for_jd(p.description, index_path, k=k,
+                              min_sim=min_sim, prefer=prefer)
+    if not recs:
+        return base
+    supported = [r for r in recs if r["evidence"]]
+    coverage = len(supported) / len(recs)
+    coverage_pts = 40 * coverage
+
+    # rebuild total: title + coverage + location + salary
+    title_pts = float(base.rationale.split("title ")[1].split("/")[0])
+    loc_pts = float(base.rationale.split("location ")[1].split("/")[0])
+    sal_pts = float(base.rationale.split("salary ")[1].split("/")[0])
+    score = round(title_pts + coverage_pts + loc_pts + sal_pts, 1)
+
+    gaps = [r["requirement"] for r in recs if not r["evidence"]]
+    flags = list(base.flags)
+    if gaps:
+        flags.append(f"{len(gaps)}_unsupported_requirements")
+
+    top = max(recs, key=lambda r: r["best_sim"])
+    ev_line = ""
+    if top["evidence"]:
+        ev_line = (f" | top evidence: \"{top['evidence'][0]['text'][:80]}...\" "
+                   f"(sim {top['best_sim']})")
+    rationale = (f"title {title_pts:.0f}/30, coverage {coverage_pts:.0f}/40 "
+                 f"({len(supported)}/{len(recs)} requirements supported), "
+                 f"location {loc_pts:.0f}/15, salary {sal_pts:.0f}/15{ev_line}")
+
+    fs = FitScore(posting_id=p.id, score=score, rationale=rationale, flags=flags)
+    fs.evidence = recs          # carried forward for tailoring (Module 4) and UI
+    return fs
+
+
+def llm_rationale(p: Posting, prefs: dict, resume_text: str, model: str,
+                  evidence: list | None = None) -> str | None:
     """Ask a small model for a 2-sentence fit rationale. Returns None if no key
     or the call fails - the pipeline never depends on it."""
     key = os.getenv("OPENROUTER_API_KEY")
     if not key:
         return None
-    prompt = (
-        "You assess job fit. In 2 short sentences, explain how well this job matches "
-        "the candidate. Mention one strength and one gap. Be specific and honest.\n\n"
-        f"JOB: {p.title} at {p.company}, {p.location}. {p.description[:800]}\n\n"
-        f"CANDIDATE RESUME (excerpt): {resume_text[:800]}\n\n"
-        f"CANDIDATE PREFERENCES: titles={prefs.get('target_titles')}, "
-        f"salary_min={prefs.get('salary_min')}, arrangement={prefs.get('work_arrangement')}"
-    )
+    if evidence:
+        ev_txt = "\n".join(
+            f"- REQUIREMENT: {r['requirement'][:160]}\n  EVIDENCE: "
+            + (r["evidence"][0]["text"][:160] if r["evidence"] else "NONE FOUND IN RESUME")
+            for r in evidence[:6])
+        prompt = (
+            "You assess job fit. Use ONLY the retrieved resume evidence below. "
+            "If a requirement shows 'NONE FOUND IN RESUME', treat it as a real gap - "
+            "never assume the candidate has it. In 2 short sentences, give one "
+            "strength (cite the evidence) and one gap.\n\n"
+            f"JOB: {p.title} at {p.company}, {p.location}\n\n"
+            f"RETRIEVED EVIDENCE PER REQUIREMENT:\n{ev_txt}\n\n"
+            f"PREFERENCES: salary_min={prefs.get('salary_min')}, "
+            f"arrangement={prefs.get('work_arrangement')}"
+        )
+    else:
+        prompt = (
+            "You assess job fit. In 2 short sentences, explain how well this job matches "
+            "the candidate. Mention one strength and one gap. Be specific and honest.\n\n"
+            f"JOB: {p.title} at {p.company}, {p.location}. {p.description[:800]}\n\n"
+            f"CANDIDATE RESUME (excerpt): {resume_text[:800]}\n\n"
+            f"CANDIDATE PREFERENCES: titles={prefs.get('target_titles')}, "
+            f"salary_min={prefs.get('salary_min')}, arrangement={prefs.get('work_arrangement')}"
+        )
     try:
         resp = requests.post(OPENROUTER_URL, timeout=60,
             headers={"Authorization": f"Bearer {key}"},
             json={"model": model, "max_tokens": 600,
+                  # Reasoning models think out loud; without this the visible
+                  # answer is the model's scratchpad, truncated mid-thought.
                   "reasoning": {"effort": "medium", "exclude": True},
                   "messages": [{"role": "user", "content": prompt}]})
         resp.raise_for_status()
@@ -90,13 +188,24 @@ def llm_rationale(p: Posting, prefs: dict, resume_text: str, model: str) -> str 
 
 
 def rank(postings: list[Posting], prefs: dict, resume_text: str,
-         llm_model: str | None = None, llm_top_n: int = 3):
-    """Score all postings heuristically; add LLM rationale for the top N."""
-    scored = [(p, heuristic_score(p, prefs, resume_text)) for p in postings]
+         llm_model: str | None = None, llm_top_n: int = 3,
+         rag: dict | None = None):
+    """Score all postings; optionally ground scoring and rationales in retrieval.
+
+    rag = {"index_path":..., "k":..., "min_sim":..., "backend":...} or None.
+    """
+    if rag:
+        scored = [(p, grounded_score(p, prefs, resume_text, rag["index_path"],
+                                     k=rag.get("k", 4), min_sim=rag.get("min_sim", 0.25),
+                                     prefer=rag.get("backend", "chroma")))
+                  for p in postings]
+    else:
+        scored = [(p, heuristic_score(p, prefs, resume_text)) for p in postings]
     scored.sort(key=lambda t: t[1].score, reverse=True)
     if llm_model:
         for p, fs in scored[:llm_top_n]:
-            r = llm_rationale(p, prefs, resume_text, llm_model)
+            r = llm_rationale(p, prefs, resume_text, llm_model,
+                              evidence=getattr(fs, "evidence", None))
             if r:
                 fs.rationale = r
     return scored

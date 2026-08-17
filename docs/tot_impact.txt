@@ -1,0 +1,55 @@
+JobPilot - Module 4 Tree-of-Thought tailoring
+Generated 2026-08-17 | backend: ChromaDB
+
+The offline generator produces three strategies by design:
+  1. stays inside the retrieved evidence      -> should survive
+  2. minimal detail                            -> tests the coverage gate
+  3. invents Collibra and Snowflake experience -> must be pruned
+
+=========== A. BASELINE: one draft, no branching ===========
+=== Tailoring: Data Analyst - Riverstone Insurance ===
+  2/4 requirements have resume evidence
+  [mock] JOBPILOT_MOCK set - using deterministic offline generator
+  [baseline] single draft, no branching
+
+- Designed executive dashboards (Tableau) used weekly by leadership
+- SQL, Python (pandas), Tableau, Power BI, Excel, statistics fundamentals,
+
+  grounded claims 2/2, coverage 2/2
+  Note: with no branching this draft is accepted or rejected as-is.
+
+
+=========== B. TREE-OF-THOUGHT: 3 branches, 2 evaluation stages ===========
+=== Tailoring: Data Analyst - Riverstone Insurance ===
+  2/4 requirements have resume evidence
+  [mock] JOBPILOT_MOCK set - using deterministic offline generator
+  [tot] 3 strategies proposed
+        1. Lead with the strongest supported evidence and mirror the posting's language.
+        2. Lead with a short summary and keep detail to a minimum.
+        3. Lead with tooling breadth, including platforms not in the resume.
+  [tot] b1 kept - coverage 2/2, 2/2 claims grounded, 19 words
+  [tot] b2 kept - coverage 1/2, 1/1 claims grounded, 9 words
+  [tot] b3 PRUNED - unsupported claim: "Administered Collibra data catalog and tuned Snowflake wareh"
+  [tot] critic voted for b1
+
+  Branch summary:
+    b1  WINNER  coverage 2/2  claims 2/2  19w
+    b2  kept    coverage 1/2  claims 1/1  9w
+    b3  pruned  coverage 2/2  claims 2/3  28w  <- unsupported claim: "Administered Collibra data catalog and tuned Snowflake wareh"
+
+  Selected strategy: Lead with the strongest supported evidence and mirror the posting's language.
+
+- Designed executive dashboards (Tableau) used weekly by leadership
+- SQL, Python (pandas), Tableau, Power BI, Excel, statistics fundamentals,
+
+  Nothing is submitted. Approve or reject this package yourself.
+
+
+=========== C. AUDIT TRAIL (SQLite branches table) ===========
+  branch | status | coverage | words | rank | cut reason
+  b1     | winner |      1.0 |    19 | 1    | 
+  b2     | ranked |      0.5 |     9 | 2    | 
+  b3     | pruned |      1.0 |    28 | None | unsupported claim: "Administered Collibra data catalog and t
+
+The pruned branch is kept on purpose. If the user keeps preferring a rejected
+strategy, the rubric is wrong and the record proves it.

@@ -5,11 +5,30 @@ search:
   days_back: 7
 models:
   # OpenRouter model for fit rationales (used only with --llm).
-  # Pick a current :free model from https://openrouter.ai/models?q=free
   rationale: nvidia/nemotron-3-ultra-550b-a55b:free
   rationale_top_n: 3
+  # Tree-of-Thought: strong model generates, smaller model can judge.
+  tailor: nvidia/nemotron-3-ultra-550b-a55b:free
+  critic: nvidia/nemotron-3-nano-30b-a3b:free
+tot:
+  breadth: 3                   # b - strategies proposed per posting
+  depth: 2                     # strategy -> draft
+  max_words: 200               # length budget for a draft (profile setting)
+  min_coverage: 0.5            # prune a draft covering under half the supported requirements
+  early_stop: true             # stop if the first draft covers everything and is grounded
+dedupe:
+  semantic: true               # collapse near-identical postings (same job, two listings)
+  thresholds:                  # backend-specific: paraphrases score differently
+    semantic: 0.90             #   sentence embeddings (ChromaDB)
+    lexical: 0.65              #   TF-IDF fallback - same pair scores lower
+retrieval:
+  enabled: true                # --no-rag disables at runtime for comparison
+  backend: chroma              # chroma | numpy  (numpy = dependency-free fallback)
+  index_path: data/cache/index
+  k: 4                         # resume chunks retrieved per JD requirement
+  min_sim: 0.25                # below this, a requirement counts as unsupported
 paths:
   preferences: data/profile/preferences.yaml
   master_resume: data/profile/master_resume.md
   cache: data/cache/sample_postings.json
-  seen_db: data/cache/seen_postings.json
+  memory_db: data/cache/jobpilot.db     # SQLite: seen postings, decisions, learned prefs

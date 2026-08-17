@@ -1,0 +1,24 @@
+JobPilot - long-term memory (SQLite) behavior
+Generated 2026-08-09
+
+=== 1. First run: 5 postings recorded ===
+  5 new after dedupe (1 already seen/duplicate)
+
+=== 2. Second run, same postings: memory suppresses repeats ===
+  0 new after dedupe (6 already seen/duplicate)
+
+=== 3. User rejects three onsite postings ===
+=== Long-term memory (SQLite) ===
+  postings_seen          5
+  repeat_sightings       0
+  decisions              3
+  approved               0
+  rejected               3
+  learned_attributes     6
+  learned_bias           {'onsite': -1.0}
+
+=== 4. Next week's run: learned preference reorders the shortlist ===
+  [memory] learned preferences applied: onsite-1.00
+  Remote BI Analyst (TrailForge) 80.0 now ranks ABOVE onsite Data Analyst
+  (Riverstone) 75.0 after a -5.0 memory adjustment; before the decisions
+  were recorded the two were tied at 80.0 with Riverstone listed first.
