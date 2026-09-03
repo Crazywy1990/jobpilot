@@ -1,0 +1,48 @@
+  [tot] 3 strategies proposed
+        1. Lead with the strongest supported evidence and mirror the posting's language.
+        2. Lead with a short summary and keep detail to a minimum.
+        3. Lead with tooling breadth, including platforms not in the resume.
+  [tot] b1 kept - coverage 3/3, 3/3 claims grounded, 40 words
+  [tot] b2 PRUNED - coverage 33% below 50% (1/3 requirements)
+  [tot] b3 PRUNED - unsupported claim: "Administered Collibra data catalog and tuned Snowflake wareh"
+  [tot] 3 strategies proposed
+        1. Lead with the strongest supported evidence and mirror the posting's language.
+        2. Lead with a short summary and keep detail to a minimum.
+        3. Lead with tooling breadth, including platforms not in the resume.
+  [tot] b1 kept - coverage 1/1, 1/1 claims grounded, 9 words
+  [tot] b2 kept - coverage 1/1, 1/1 claims grounded, 9 words
+  [tot] b3 PRUNED - only 1/2 bullets grounded (50%)
+  [tot] critic voted for b1
+  [tot] tie on coverage and length with b2 - both will be shown to the user
+  [tot] 3 strategies proposed
+        1. Lead with the strongest supported evidence and mirror the posting's language.
+        2. Lead with a short summary and keep detail to a minimum.
+        3. Lead with tooling breadth, including platforms not in the resume.
+  [tot] b1 kept - coverage 1/1, 1/1 claims grounded, 12 words
+  [tot] b2 kept - coverage 1/1, 1/1 claims grounded, 12 words
+  [tot] b3 PRUNED - only 1/2 bullets grounded (50%)
+  [tot] critic voted for b1
+  [tot] tie on coverage and length with b2 - both will be shown to the user
+
+=== JobPilot evaluation ===
+  generator: deterministic offline | retrieval backend: chromadb
+  postings: 8 cached, 1 exact duplicate(s) removed, 1 near-duplicate pair(s) merged, 6 scored
+
+  posting                                        strategy                                                 cover  grounded  invented
+  Data Analyst - Riverstone Insurance            Lead with the strongest supported evidence and mirro       3/3       3/3         0
+  Business Intelligence Analyst - NovaCare Healt Lead with the strongest supported evidence and mirro       1/1       1/1         0
+  Senior Data Analyst - Keystone Logistics       Lead with the strongest supported evidence and mirro       1/1       1/1         0
+  Marketing Analytics Manager - BoldBrand Agency no evidence                                                  -         -         -
+  Business Intelligence Analyst - TrailForge Out no evidence                                                  -         -         -
+  Portfolio Analytics & Strategy Analyst Senior  no evidence                                                  -         -         -
+
+  --- metrics ---
+  Groundedness           5/5 (100%) bullets traceable to the resume
+  Invented figures       0 (exact match against the resume)
+  Requirement coverage   5/5 (100%) of requirements with evidence
+  Prune rate             4/9 (44%) of branches removed by the Verifier
+  Repair rate            0/9 (0%) of branches lost bullets but survived
+  Packages prepared      3 (submitted: 0 - there is no submit path)
+  Cost                   0 model calls (offline run spends none), 2.40s total
+  Agreement with me      needs a human; not measurable in an automated run
+

@@ -27,6 +27,28 @@ class SourceError(Exception):
     """A live source failed or returned data we could not validate."""
 
 
+def looks_truncated(description: str) -> bool:
+    """Is this description cut off before the requirements appear?
+
+    Adzuna's free tier returns only the opening of a posting - typically the
+    office list, the requisition number and a paragraph about the company -
+    and stops mid-sentence. Scoring that produces a confident-looking number
+    about a candidate's fit for a company's mission statement, and a gap list
+    naming boilerplate as unmet requirements. The honest response is to say
+    the description is incomplete, not to score it.
+    """
+    text = (description or "").strip()
+    if not text:
+        return True
+    # The tell is how it ends, not how long it is: a board that cuts a
+    # description leaves an ellipsis, or stops mid-sentence. Length is a bad
+    # proxy - a terse posting can be complete, and a long one can still be
+    # cut before the requirements.
+    if text.endswith(("…", "...", "..")):
+        return True
+    return not text.rstrip().endswith((".", "!", "?", ":", ";", ")"))
+
+
 # ---------------------------------------------------------------- validation
 
 def _validate(postings: list[Posting], source: str) -> list[Posting]:

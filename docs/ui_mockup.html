@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>JobPilot — UI mockup</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#fff; --ink:#1c2024; --muted:#6b7280; --line:#e3e6ea;
+    --ok:#1a7f4b; --okbg:#eaf6ef; --warn:#a15c00; --warnbg:#fdf3e3;
+    --bad:#a3242b; --badbg:#fbecec; --accent:#9E1B32;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  header{background:#fff;border-bottom:1px solid var(--line);padding:14px 24px;
+         display:flex;align-items:center;gap:18px}
+  .logo{font-weight:700;font-size:16px}
+  .logo span{color:var(--accent)}
+  .status{margin-left:auto;font-size:12px;color:var(--muted)}
+  nav{display:flex;gap:4px;padding:0 24px;background:#fff;border-bottom:1px solid var(--line)}
+  nav button{border:0;background:none;padding:11px 16px;font-size:13px;color:var(--muted);
+             cursor:pointer;border-bottom:2px solid transparent}
+  nav button.on{color:var(--ink);font-weight:600;border-bottom-color:var(--accent)}
+  main{max-width:1000px;margin:0 auto;padding:22px 24px 60px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:8px;
+        padding:16px 18px;margin-bottom:14px}
+  h2{font-size:15px;margin:0 0 4px}
+  h3{font-size:13px;margin:0 0 10px;color:var(--muted);font-weight:600;
+     text-transform:uppercase;letter-spacing:.04em}
+  .sub{color:var(--muted);font-size:12.5px;margin:0 0 14px}
+  .stage{display:flex;align-items:center;gap:12px;padding:9px 0;border-bottom:1px dashed var(--line)}
+  .stage:last-child{border-bottom:0}
+  .dot{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;
+       font-size:11px;color:#fff;flex:none}
+  .dot.done{background:var(--ok)} .dot.warn{background:var(--warn)} .dot.run{background:#3b6fd4}
+  .stage .name{width:190px;font-weight:600}
+  .stage .detail{color:var(--muted);font-size:13px}
+  .pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11.5px;
+        font-weight:600;margin-left:6px}
+  .pill.ok{background:var(--okbg);color:var(--ok)}
+  .pill.warn{background:var(--warnbg);color:var(--warn)}
+  .pill.bad{background:var(--badbg);color:var(--bad)}
+  .job{display:flex;gap:14px;align-items:flex-start;padding:14px 0;border-top:1px solid var(--line)}
+  .job:first-of-type{border-top:0}
+  .score{width:52px;height:52px;border-radius:8px;display:grid;place-items:center;
+         font-weight:700;font-size:17px;flex:none;background:var(--okbg);color:var(--ok)}
+  .score.mid{background:var(--warnbg);color:var(--warn)}
+  .score.low{background:var(--badbg);color:var(--bad)}
+  .job .t{font-weight:600}
+  .job .c{color:var(--muted);font-size:13px;margin-bottom:5px}
+  .gap{font-size:12.5px;color:var(--warn);background:var(--warnbg);border-radius:5px;
+       padding:5px 9px;margin-top:6px}
+  .btns{margin-left:auto;display:flex;flex-direction:column;gap:6px;flex:none}
+  button.act{border:1px solid var(--line);background:#fff;border-radius:6px;padding:6px 13px;
+             font-size:12.5px;cursor:pointer;white-space:nowrap}
+  button.primary{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
+  button.ghost{color:var(--muted)}
+  .branch{border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin-bottom:10px}
+  .branch.pruned{background:#fbfbfc;border-style:dashed;color:var(--muted)}
+  .branch.winner{border-color:var(--ok);box-shadow:0 0 0 1px var(--okbg)}
+  .branch .top{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+  .branch .id{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:var(--muted)}
+  .why{font-size:12.5px;margin-top:7px}
+  .why.cut{color:var(--bad)}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}
+  th{color:var(--muted);font-weight:600;font-size:11.5px;text-transform:uppercase}
+  .bullet{padding:9px 0;border-bottom:1px dashed var(--line)}
+  .bullet:last-child{border-bottom:0}
+  .prov{font-size:11.5px;color:var(--muted);margin-top:3px}
+  .gate{background:#fffdf5;border:1px solid #f0e0bb;border-radius:8px;padding:16px 18px}
+  .hide{display:none}
+  code{font-family:ui-monospace,Menlo,monospace;font-size:12px;background:#f2f3f5;
+       padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">Job<span>Pilot</span></div>
+  <div class="status">Weekly run · Aug 16, 2026 · nothing submitted</div>
+</header>
+
+<nav>
+  <button class="on" onclick="show('run',this)">1 · Run</button>
+  <button onclick="show('shortlist',this)">2 · Shortlist</button>
+  <button onclick="show('package',this)">3 · Package</button>
+</nav>
+
+<main>
+
+<!-- ============ VIEW 1: RUN ============ -->
+<section id="run">
+  <div class="card">
+    <h2>Pipeline</h2>
+    <p class="sub">What the agent did, in order. Every number here is a decision you can inspect.</p>
+
+    <div class="stage"><div class="dot done">✓</div>
+      <div class="name">Search sources</div>
+      <div class="detail">Adzuna returned 16 postings<span class="pill ok">live</span></div></div>
+
+    <div class="stage"><div class="dot warn">!</div>
+      <div class="name">Fallback ladder</div>
+      <div class="detail">USAJobs timed out, retried once, moved on — results still fresh<span class="pill warn">1 source down</span></div></div>
+
+    <div class="stage"><div class="dot done">✓</div>
+      <div class="name">Seen before</div>
+      <div class="detail">9 already reviewed in earlier weeks, hidden</div></div>
+
+    <div class="stage"><div class="dot done">✓</div>
+      <div class="name">Duplicate postings</div>
+      <div class="detail">“PNC” and “PNC Bank” merged into one (similarity 0.96)</div></div>
+
+    <div class="stage"><div class="dot done">✓</div>
+      <div class="name">Evidence retrieval</div>
+      <div class="detail">Each requirement matched against 17 resume chunks</div></div>
+
+    <div class="stage"><div class="dot done">✓</div>
+      <div class="name">Fit scoring</div>
+      <div class="detail">6 postings scored, 4 carry unsupported requirements</div></div>
+
+    <div class="stage"><div class="dot run">→</div>
+      <div class="name">Waiting on you</div>
+      <div class="detail">Approve postings on the Shortlist tab to start tailoring</div></div>
+  </div>
+
+  <div class="card">
+    <h3>Index health</h3>
+    <div class="detail">17 chunks · median 11 words · 1 compound bullet (6%)
+      <span class="pill ok">coverage scores are trustworthy</span></div>
+  </div>
+</section>
+
+<!-- ============ VIEW 2: SHORTLIST ============ -->
+<section id="shortlist" class="hide">
+  <div class="card">
+    <h2>Ranked postings</h2>
+    <p class="sub">Scores combine title, evidence coverage, location and salary. Gaps are named, never hidden inside the number.</p>
+
+    <div class="job">
+      <div class="score">80</div>
+      <div>
+        <div class="t">Data Analyst</div>
+        <div class="c">Riverstone Insurance · Pittsburgh, PA · $88–105k</div>
+        <div>Covers 2 of 4 requirements with real evidence.</div>
+        <div class="gap"><b>No evidence for:</b> Collibra administration · formal data-quality remediation</div>
+      </div>
+      <div class="btns">
+        <button class="act primary">Tailor resume</button>
+        <button class="act ghost">Not interested</button>
+      </div>
+    </div>
+
+    <div class="job">
+      <div class="score mid">73</div>
+      <div>
+        <div class="t">Business Intelligence Analyst</div>
+        <div class="c">NovaCare Health · Remote · $95–118k</div>
+        <div>Covers 1 of 3 requirements with real evidence.</div>
+        <div class="gap"><b>No evidence for:</b> clinical operations reporting · Power BI at scale</div>
+      </div>
+      <div class="btns">
+        <button class="act primary">Tailor resume</button>
+        <button class="act ghost">Not interested</button>
+      </div>
+    </div>
+
+    <div class="job">
+      <div class="score low">45</div>
+      <div>
+        <div class="t">Portfolio Analytics &amp; Strategy Analyst Senior</div>
+        <div class="c">PNC Bank · Pittsburgh, PA
+          <span class="pill warn">also posted as “PNC”</span></div>
+        <div>No requirements matched your evidence.</div>
+        <div class="gap"><b>Learned preference applied:</b> −5 for onsite roles, based on 3 past rejections</div>
+      </div>
+      <div class="btns">
+        <button class="act">Tailor anyway</button>
+        <button class="act ghost">Not interested</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ VIEW 3: PACKAGE ============ -->
+<section id="package" class="hide">
+  <div class="card">
+    <h2>Data Analyst — Riverstone Insurance</h2>
+    <p class="sub">The agent wrote three drafts and kept one. Here is what it tried and why the others lost.</p>
+
+    <h3>Branches</h3>
+
+    <div class="branch winner">
+      <div class="top"><span class="id">b1</span><b>Lead with the Tableau dashboard work, framed as leadership reporting</b>
+        <span class="pill ok">selected</span></div>
+      <div class="detail">6 bullets · all grounded · covers 2/2 supported requirements</div>
+      <div class="why">Chosen by the reviewer for specificity and ordering.</div>
+    </div>
+
+    <div class="branch">
+      <div class="top"><span class="id">b2</span><b>Lead with breadth of tooling across the full stack</b>
+        <span class="pill warn">kept, ranked 2nd</span></div>
+      <div class="detail">4 bullets · all grounded · covers 2/2 supported requirements</div>
+      <div class="why">Solid but thinner; reads as a skills list rather than results.</div>
+    </div>
+
+    <div class="branch pruned">
+      <div class="top"><span class="id">b3</span><b>Lead with data-governance tooling to mirror the posting</b>
+        <span class="pill bad">pruned before review</span></div>
+      <div class="detail">5 bullets · 2 of 5 grounded</div>
+      <div class="why cut"><b>Cut automatically:</b> claimed “administered Collibra data catalog”,
+        which appears nowhere in your resume. The reviewer never saw this draft.</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Selected draft — every line traced to your resume</h3>
+
+    <div class="bullet">
+      <div>Designed executive Tableau dashboards used weekly by leadership for decision-making</div>
+      <div class="prov">from <i>Senior Data Analyst, Meridian Health Systems</i> — similarity 0.55</div>
+    </div>
+    <div class="bullet">
+      <div>Built SQL and Python pipelines consolidating claims data from four source systems</div>
+      <div class="prov">from <i>Senior Data Analyst, Meridian Health Systems</i> — similarity 0.61</div>
+    </div>
+    <div class="bullet">
+      <div>Led migration of reporting from Excel to a governed BI platform</div>
+      <div class="prov">from <i>Senior Data Analyst, Meridian Health Systems</i> — similarity 0.58</div>
+    </div>
+    <div class="bullet" style="color:var(--muted)">
+      <div>+ 8 further bullets kept from your master resume, unedited, to fill the page</div>
+      <div class="prov">including the retail role this posting did not ask about</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Worth knowing before you apply</h3>
+    <table>
+      <tr><th>Requirement</th><th>Status</th></tr>
+      <tr><td>SQL and dashboard reporting</td><td><span class="pill ok">evidence found</span></td></tr>
+      <tr><td>Stakeholder communication</td><td><span class="pill ok">evidence found</span></td></tr>
+      <tr><td>Collibra data catalog administration</td><td><span class="pill bad">no evidence — not claimed</span></td></tr>
+      <tr><td>Formal data-quality remediation</td><td><span class="pill bad">no evidence — not claimed</span></td></tr>
+    </table>
+  </div>
+
+  <div class="gate">
+    <h2>Nothing has been sent</h2>
+    <p class="sub" style="margin-bottom:12px">JobPilot prepares applications. You submit them.</p>
+    <button class="act">Download .docx</button>
+    <button class="act">Download .md</button>
+    <button class="act">Open posting</button>
+    <button class="act primary">I applied — record it</button>
+    <button class="act ghost">I skipped this one</button>
+    <p class="sub" style="margin:12px 0 0">Recording your choice updates the learned preferences shown on the Shortlist tab.</p>
+  </div>
+</section>
+
+</main>
+
+<script>
+function show(id, btn){
+  ['run','shortlist','package'].forEach(s=>document.getElementById(s).classList.add('hide'));
+  document.getElementById(id).classList.remove('hide');
+  document.querySelectorAll('nav button').forEach(b=>b.classList.remove('on'));
+  btn.classList.add('on');
+}
+</script>
+</body>
+</html>

@@ -89,7 +89,7 @@ def normalize_resume(text: str) -> tuple[str, dict]:
 
 
 def index_health(chunks: list[dict], warn_median: int = 30,
-                 warn_compound_pct: float = 0.30) -> dict:
+                 warn_compound_pct: float = 0.30, warn_longest: int = 60) -> dict:
     """Metrics that decide whether coverage scores can be trusted."""
     if not chunks:
         return {"chunks": 0, "healthy": False, "warnings": ["index is empty"]}
@@ -104,6 +104,18 @@ def index_health(chunks: list[dict], warn_median: int = 30,
     if pct_compound > warn_compound_pct:
         warnings.append(f"{pct_compound:.0%} of chunks carry more than one action verb; "
                         "coverage scores will be unreliable")
+    # A median can look fine while one chunk is enormous. A very long chunk is
+    # an average of too many ideas: it matches lots of requirements weakly and
+    # can outrank the short, precise bullet that should have won. Name it, so
+    # the offending part of the resume can be found and split.
+    longest = max(chunks, key=lambda c: len(c["text"].split()))
+    n_longest = len(longest["text"].split())
+    if n_longest > warn_longest:
+        where = longest.get("section") or "the resume"
+        warnings.append(
+            f"longest chunk is {n_longest} words (over {warn_longest}), in "
+            f"\"{where}\": \"{longest['text'][:60].strip()}...\" - split it into "
+            f"separate bullets, or it will match everything weakly")
     return {
         "chunks": len(chunks),
         "median_words": round(median_len, 1),

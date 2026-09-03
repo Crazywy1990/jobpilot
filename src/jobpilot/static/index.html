@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JobPilot — human-in-the-loop job application agent</title>
+<style>
+  :root{
+    --red:#9E1B32; --ink:#1a1a1a; --muted:#6b6b6b; --line:#e3e3e3;
+    --bg:#faf9f8; --card:#fff; --ok:#1d7a4c; --warn:#a8620a; --cut:#a11;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.55 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+       color:var(--ink);background:var(--bg)}
+  header{background:var(--red);color:#fff;padding:14px 22px}
+  header h1{margin:0;font-size:18px;letter-spacing:.2px}
+  header p{margin:3px 0 0;font-size:13px;opacity:.9}
+  .banner{background:#fff4e5;border-bottom:1px solid #f0d9b5;color:#7a4a06;
+          padding:8px 22px;font-size:13px}
+  nav{display:flex;gap:2px;padding:0 22px;background:#fff;border-bottom:1px solid var(--line)}
+  nav button{border:0;background:none;padding:12px 16px;font-size:14px;cursor:pointer;
+             color:var(--muted);border-bottom:2px solid transparent}
+  nav button.on{color:var(--red);border-bottom-color:var(--red);font-weight:600}
+  main{padding:20px 22px;max-width:1080px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:6px;
+        padding:14px 16px;margin-bottom:12px}
+  .row{display:flex;justify-content:space-between;gap:14px;align-items:flex-start}
+  .score{font-size:22px;font-weight:600;color:var(--red);min-width:64px;text-align:right}
+  h2{font-size:15px;margin:0 0 4px}
+  .meta{color:var(--muted);font-size:13px}
+  .rationale{font-size:13px;color:#333;margin-top:6px}
+  .flag{display:inline-block;background:#fdecec;color:var(--cut);border-radius:3px;
+        padding:1px 7px;font-size:12px;margin:4px 4px 0 0}
+  .dup{display:inline-block;background:#eef3fb;color:#2a4b7c;border-radius:3px;
+       padding:1px 7px;font-size:12px;margin-top:4px}
+  .notes{font-size:12.5px;color:var(--muted);margin-bottom:14px}
+  .notes div{padding:1px 0}
+  button.act{border:1px solid var(--red);background:#fff;color:var(--red);
+             border-radius:4px;padding:6px 12px;font-size:13px;cursor:pointer;margin-top:8px}
+  button.act:hover{background:var(--red);color:#fff}
+  button.act[disabled]{opacity:.5;cursor:default}
+  button.ghost{border-color:#999;color:#555}
+  button.ghost:hover{background:#555;border-color:#555}
+  .ev{border-left:3px solid var(--line);padding:2px 0 2px 12px;margin:10px 0}
+  .ev.gap{border-left-color:var(--cut)}
+  .ev.sup{border-left-color:var(--ok)}
+  .req{font-size:13.5px;font-weight:600}
+  .hit{font-size:13px;color:#333;margin-top:4px}
+  .sim{color:var(--muted);font-variant-numeric:tabular-nums}
+  table{border-collapse:collapse;width:100%;font-size:13px;margin-top:8px}
+  th{background:var(--red);color:#fff;text-align:left;padding:6px 8px;font-weight:600}
+  td{border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top}
+  tr.pruned td{color:#8a3a3a;background:#fdf6f6}
+  tr.winner td{background:#f3f9f5}
+  pre{background:#f6f6f6;border:1px solid var(--line);border-radius:4px;padding:10px;
+      font-size:13px;white-space:pre-wrap;margin:8px 0 0}
+  .spin{color:var(--muted);font-size:13px}
+  .final{background:#f3f6fb;border:1px solid #d6e0ef;border-radius:6px;padding:12px 14px;
+         font-size:13.5px;margin-top:14px}
+  a{color:var(--red)}
+</style>
+</head>
+<body>
+<header>
+  <h1>JobPilot</h1>
+  <p>Finds postings, scores them against a resume, tailors a draft — you send it.</p>
+</header>
+<div class="banner">
+  <strong>Nothing is submitted from here.</strong> There is no submit endpoint in this
+  application. Packages are written to a folder for you to review and send yourself.
+</div>
+<div class="banner" id="demobanner" hidden>
+  <strong>This is a demo.</strong> It runs on a fixed set of sample postings and a
+  synthetic résumé, with no job board or model keys — so live search is off, drafts
+  come from a deterministic offline generator, and nothing you enter is saved.
+  Everything else is the real system: the same scoring, the same checks, the same
+  branch pruning. To use it on your own résumé and real postings, run it locally —
+  <a href="https://github.com/Crazywy1990/jobpilot" target="_blank" rel="noopener">the
+  repository</a> has the setup steps.
+</div>
+<nav>
+  <button id="t-list" class="on" onclick="show('list')">1 · Shortlist</button>
+  <button id="t-ev" onclick="show('ev')">2 · Evidence</button>
+  <button id="t-pkg" onclick="show('pkg')">3 · Package</button>
+  <button id="t-mem" onclick="show('mem')">Memory</button>
+  <button id="t-res" onclick="show('res')">Set up</button>
+</nav>
+<main>
+  <div id="list"></div>
+  <div id="ev" hidden></div>
+  <div id="pkg" hidden></div>
+  <div id="mem" hidden></div>
+  <div id="res" hidden>
+    <div class="card">
+      <h2>Use your own résumé</h2>
+      <div class="meta">Upload a Word, PDF or text file and it will be converted
+        into the structure JobPilot indexes. <strong>Read the result before you
+        save it</strong> — the conversion guesses where your headings are, and a
+        wrong guess quietly weakens every score afterwards.</div>
+      <div style="margin-top:12px">
+        <input type="file" id="resfile" accept=".docx,.pdf,.txt,.md"
+               onchange="uploadResume()">
+      </div>
+      <div id="resout"></div>
+    </div>
+
+    <div class="card">
+      <h2>What you are looking for</h2>
+      <div class="meta">These decide the score: title match is 30 points,
+        requirement coverage 40, location 15, salary 15. Postings outside your
+        locations or under your minimum are not hidden — they are flagged and
+        scored down, so you can still disagree.</div>
+
+      <div style="margin-top:12px">
+        <label class="meta" for="pfree">Describe it in a sentence and I will fill
+          the fields in — then check them.</label>
+        <div style="display:flex;gap:8px;margin-top:5px">
+          <input id="pfree" type="text" style="flex:1;padding:8px 10px;font-size:14px;
+                 border:1px solid var(--line);border-radius:4px"
+                 placeholder="senior analytics roles in healthcare, remote or Pittsburgh, PA, at least 120k"
+                 onkeydown="if(event.key==='Enter')parsePrefs()">
+          <button class="act" style="margin-top:0" onclick="parsePrefs()">Read it</button>
+        </div>
+        <div class="meta" style="margin-top:4px">Matched by pattern, not by a
+          model — so it works when the free tier does not.</div>
+        <div id="pnotes"></div>
+      </div>
+
+      <div id="pform" style="margin-top:16px"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => (s ?? "").toString().replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+let current = null;
+let showSeen = false;
+let LIVE = false;
+
+async function resetDemo(){
+  await fetch("/api/reset", {method:"POST"});
+  showSeen = false;
+  loadShortlist();
+}
+
+async function uploadResume(){
+  const f = $("resfile").files[0];
+  if (!f) return;
+  $("resout").innerHTML = '<p class="spin">Reading ' + esc(f.name) + '…</p>';
+  const fd = new FormData();
+  fd.append("file", f);
+  const r = await fetch("/api/resume/preview", {method:"POST", body:fd});
+  const d = await r.json();
+  if (!r.ok){
+    $("resout").innerHTML = '<div class="ev gap"><div class="hit">'
+      + esc(d.detail || "Could not read that file.") + '</div></div>';
+    return;
+  }
+  const h = d.health;
+  let out = '';
+  if (d.warnings.length){
+    out += '<div class="ev gap"><div class="req">Check these before saving:</div>'
+      + d.warnings.map(w => '<div class="hit">· ' + esc(w) + '</div>').join('') + '</div>';
+  }
+  out += '<div class="ev ' + (h.healthy ? 'sup' : 'gap') + '">'
+    + '<div class="req">' + (h.healthy
+        ? 'This will index well.' : 'The chunks are not ideal.') + '</div>'
+    + '<div class="hit">' + h.chunks + ' chunks · median ' + h.median_words
+    + ' words · longest ' + h.longest + ' · ' + h.compound_chunks
+    + ' look like they do more than one thing</div>'
+    + (h.warnings || []).map(w => '<div class="hit">· ' + esc(w) + '</div>').join('')
+    + '</div>';
+  out += '<div class="meta" style="margin-top:12px">Edit anything that came out wrong.'
+    + ' One idea per bullet matches better than one bullet doing three things.</div>'
+    + '<textarea id="resmd" spellcheck="false" style="width:100%;height:340px;'
+    + 'font:13px ui-monospace,Menlo,Consolas,monospace;margin-top:6px;padding:10px;'
+    + 'border:1px solid var(--line);border-radius:4px">' + esc(d.markdown) + '</textarea>';
+  out += d.can_save
+    ? '<div><button class="act" onclick="saveResume()">Save and rebuild the index</button>'
+      + '<span id="ressaved" class="meta"></span></div>'
+      + '<div class="meta">Saved to <code>data/profile/private/</code>, which is'
+      + ' gitignored — it cannot be committed.</div>'
+    : '<div class="final">This is the shared demo, so the profile is read-only.'
+      + ' Copy the text above and run JobPilot locally to use your own résumé.</div>';
+  $("resout").innerHTML = out;
+}
+
+async function saveResume(){
+  const md = document.getElementById("resmd").value;
+  const r = await fetch("/api/resume/save", {method:"POST",
+    headers:{"Content-Type":"application/json"}, body: JSON.stringify({markdown: md})});
+  const d = await r.json();
+  const el = $("ressaved");
+  if (!r.ok){ el.textContent = "  " + (d.detail || "Could not save."); return; }
+  el.textContent = "  Saved. Indexed " + d.chunks + " chunks (" + d.backend + ").";
+  showSeen = false;
+  loadShortlist();
+}
+
+let PREFS = null, INDUSTRIES = [];
+
+function field(label, id, value, hint){
+  return '<div style="margin-bottom:11px"><label class="meta" for="' + id + '">'
+    + esc(label) + '</label><input id="' + id + '" type="text" value="' + esc(value)
+    + '" style="width:100%;padding:7px 9px;font-size:14px;border:1px solid var(--line);'
+    + 'border-radius:4px;margin-top:3px">'
+    + (hint ? '<div class="meta" style="font-size:12px">' + esc(hint) + '</div>' : '')
+    + '</div>';
+}
+
+function renderPrefs(){
+  const p = PREFS || {};
+  const arr = p.work_arrangement || [];
+  let h = '';
+  if (p.__is_default) h += '<div class="ev gap"><div class="hit">These are the '
+    + 'synthetic demo preferences. Replace them with yours.</div></div>';
+  h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:0 20px">';
+  h += '<div>'
+    + field("Your name", "p_name", p.name || "")
+    + field("Target titles", "p_titles", (p.target_titles || []).join(", "),
+            "Comma separated. Worth 30 of the 100 points.")
+    + field("Industries", "p_inds", (p.industries || []).join(", "),
+            "Optional. " + INDUSTRIES.slice(0, 6).join(", ") + "…")
+    + '</div><div>'
+    + field("Locations", "p_locs", (p.locations || []).join(", "),
+            'Write cities as "Pittsburgh, PA". "Remote" counts as a location.')
+    + field("Country code", "p_country", p.country || "us", "us, gb, ca, au…")
+    + '<div style="margin-bottom:11px"><div class="meta">Work arrangement</div>'
+    + ["remote", "hybrid", "onsite"].map(a =>
+        '<label style="margin-right:14px;font-size:14px"><input type="checkbox" '
+        + 'id="p_' + a + '"' + (arr.includes(a) ? " checked" : "") + '> ' + a + '</label>'
+      ).join("")
+    + '</div>'
+    + '<div style="display:flex;gap:12px">'
+    + '<div style="flex:1">' + field("Salary minimum", "p_min", p.salary_min || "",
+        "Leave blank for no floor.") + '</div>'
+    + '<div style="flex:1">' + field("Salary maximum", "p_max", p.salary_max || "",
+        "Leave blank for no ceiling.") + '</div>'
+    + '</div><div id="p_salary_warn"></div></div></div>';
+  h += p.__can_save
+    ? '<div><button class="act" onclick="savePrefs()">Save and re-score the shortlist</button>'
+      + '<span id="psaved" class="meta"></span></div>'
+    : '<div class="final">This is the shared demo, so preferences are read-only.</div>';
+  $("pform").innerHTML = h;
+  for (const id of ["p_min", "p_max"]) $(id).addEventListener("input", checkSalary);
+  checkSalary();
+}
+
+function num(v){
+  const n = parseFloat(String(v).replace(/[^0-9.]/g, ""));
+  if (!isFinite(n) || n <= 0) return null;
+  return n < 1000 ? n * 1000 : n;      // "120" means 120,000
+}
+
+function checkSalary(){
+  const lo = num($("p_min").value), hi = num($("p_max").value);
+  const bad = lo && hi && lo > hi;
+  $("p_salary_warn").innerHTML = bad
+    ? '<div class="ev gap" style="margin:2px 0 8px"><div class="hit">The maximum ('
+      + hi.toLocaleString() + ') is below the minimum (' + lo.toLocaleString()
+      + '). Clear one of them, or widen the range.</div></div>'
+    : '';
+  for (const id of ["p_min", "p_max"])
+    $(id).style.borderColor = bad ? "var(--cut)" : "var(--line)";
+}
+
+async function loadPrefs(){
+  const d = await (await fetch("/api/preferences")).json();
+  PREFS = d.preferences || {};
+  PREFS.__is_default = d.is_default;
+  PREFS.__can_save = d.can_save;
+  INDUSTRIES = d.industries || [];
+  renderPrefs();
+}
+
+async function parsePrefs(){
+  const text = $("pfree").value.trim();
+  if (!text) return;
+  const r = await fetch("/api/preferences/parse", {method:"POST",
+    headers:{"Content-Type":"application/json"}, body: JSON.stringify({text})});
+  const d = await r.json();
+  if (!r.ok){ $("pnotes").innerHTML = '<div class="meta">' + esc(d.detail) + '</div>'; return; }
+  const base = Object.assign({}, PREFS);
+  // The sentence describes the whole salary range, so a figure found in it
+  // replaces both ends. Merging only the end that was mentioned leaves the
+  // other one behind from whatever was loaded before, which is how you end up
+  // with a maximum below your own minimum.
+  if ("salary_min" in d.fields || "salary_max" in d.fields){
+    delete base.salary_min;
+    delete base.salary_max;
+  }
+  PREFS = Object.assign(base, d.fields, {__is_default:false});
+  renderPrefs();
+  $("pnotes").innerHTML = d.notes.length
+    ? '<div class="ev gap"><div class="req">Filled in what I could recognise. '
+      + 'Check the fields below, and add:</div>'
+      + d.notes.map(n => '<div class="hit">· ' + esc(n) + '</div>').join('') + '</div>'
+    : '<div class="ev sup"><div class="hit">Filled the fields in below — '
+      + 'check them before saving.</div></div>';
+}
+
+async function savePrefs(){
+  const body = {
+    name: $("p_name").value,
+    target_titles: $("p_titles").value,
+    industries: $("p_inds").value,
+    locations: $("p_locs").value,
+    country: $("p_country").value,
+    work_arrangement: ["remote","hybrid","onsite"].filter(a => $("p_" + a).checked),
+    salary_min: $("p_min").value,
+    salary_max: $("p_max").value,
+  };
+  const r = await fetch("/api/preferences", {method:"POST",
+    headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
+  const d = await r.json();
+  const el = $("psaved");
+  if (!r.ok){ el.textContent = "  " + (d.detail || "Could not save."); return; }
+  el.textContent = "  Saved. Re-scoring…";
+  PREFS = Object.assign({}, d.preferences, {__is_default:false, __can_save:true});
+  showSeen = true;
+  await loadShortlist();
+  el.textContent = "  Saved. The shortlist has been re-scored.";
+}
+
+function show(v){
+  for (const k of ["list","ev","pkg","mem","res"]){
+    $(k).hidden = k !== v;
+    $("t-"+k).classList.toggle("on", k === v);
+  }
+  if (v === "mem") loadMemory();
+  if (v === "res" && !PREFS) loadPrefs();
+}
+
+async function loadShortlist(live){
+  if (live === undefined) live = LIVE;
+  LIVE = live;
+  $("list").innerHTML = '<p class="spin">' + (live
+    ? "Querying the job boards, deduping, scoring… this can take a few seconds."
+    : "Scoring the cached demo postings…") + '</p>';
+  const res = await fetch("/api/shortlist" + (live ? "?live=true" : ""));
+  const r = await res.json();
+  if (!res.ok){
+    $("list").innerHTML = '<div class="ev gap"><div class="hit">'
+      + esc(r.detail || "Search failed.") + '</div></div>';
+    return;
+  }
+  const nSeen = r.postings.filter(p => p.seen).length;
+  let h = '<div class="card" style="padding:10px 14px;display:flex;'
+    + 'justify-content:space-between;align-items:center;gap:14px">'
+    + '<div style="font-size:13.5px">'
+    + (r.fresh
+        ? '<strong style="color:var(--ok)">Live postings</strong> from the job boards.'
+        : '<strong style="color:var(--warn)">Sample postings</strong> — a fixed set '
+          + 'used for testing and evaluation, not real openings.')
+    + '</div><div style="white-space:nowrap">'
+    + (r.demo ? ''
+        : '<button class="act" style="margin-top:0" onclick="loadShortlist(true)">'
+          + 'Search live postings</button> ')
+    + '<button class="act ghost" style="margin-top:0" onclick="loadShortlist(false)">'
+    + 'Sample postings</button></div></div>';
+  $("demobanner").hidden = !r.demo;
+  h += '<div class="notes">' + r.notes.map(n => "<div>· " + esc(n) + "</div>").join("")
+        + '<div>· retrieval backend: ' + esc(r.backend) + '</div></div>';
+  if (nSeen){
+    h += '<div class="card" style="padding:9px 14px;font-size:13px">'
+      + '<label><input type="checkbox" id="showseen" ' + (showSeen ? "checked" : "")
+      + ' onchange="showSeen=this.checked;loadShortlist()"> Include the ' + nSeen
+      + ' posting(s) I have already reviewed</label>'
+      + ' &nbsp;·&nbsp; <a href="#" onclick="resetDemo();return false;">start over</a></div>';
+  }
+  for (const p of r.postings){
+    if (p.seen && !showSeen) continue;
+    h += '<div class="card"' + (p.seen ? ' style="opacity:.62"' : '') + '><div class="row"><div>'
+      + (p.seen ? '<span class="dup">already reviewed</span><br>' : '')
+      + '<h2>' + esc(p.title) + '</h2>'
+      + '<div class="meta">' + esc(p.company) + ' · ' + esc(p.location) + '</div>'
+      + '<div class="rationale">' + esc(p.rationale) + '</div>'
+      + p.flags.map(f => '<span class="flag">' + esc(f) + '</span>').join("")
+      + (p.duplicates.length ? '<div><span class="dup">also posted as: '
+          + esc(p.duplicates.join("; ")) + '</span></div>' : "")
+      + '<div><button class="act" onclick="loadEvidence(' + p.n + ')">Why this score</button> '
+      + '<button class="act" onclick="runTailor(' + p.n + ')">Tailor my resume</button></div>'
+      + '</div><div class="score">' + p.score.toFixed(1) + '</div></div></div>';
+  }
+  $("list").innerHTML = h;
+}
+
+async function loadEvidence(n){
+  show("ev");
+  $("ev").innerHTML = '<p class="spin">Retrieving evidence…</p>';
+  const r = await (await fetch("/api/evidence/" + n)).json();
+  let h = '<div class="card"><h2>' + esc(r.title) + '</h2>'
+        + '<div class="meta">Each requirement, and the resume lines behind it. '
+        + 'Below a similarity of ' + r.min_sim + ' a requirement counts as a gap '
+        + 'instead of quietly lowering the score.</div>';
+  for (const q of r.requirements){
+    h += '<div class="ev ' + (q.supported ? "sup" : "gap") + '">'
+      + '<div class="req">' + esc(q.requirement) + '</div>'
+      + (q.supported
+          ? q.evidence.map(e => '<div class="hit"><span class="sim">[' + e.sim.toFixed(3)
+              + ']</span> <em>' + esc(e.section) + '</em> — ' + esc(e.text) + '</div>').join("")
+          : '<div class="hit"><strong>No supporting evidence — recorded as a gap.</strong></div>')
+      + '</div>';
+  }
+  h += '<button class="act" onclick="runTailor(' + n + ')">Tailor my resume</button></div>';
+  $("ev").innerHTML = h;
+}
+
+async function runTailor(n){
+  show("pkg");
+  current = n;
+  $("pkg").innerHTML = '<p class="spin">Proposing strategies, drafting, checking every claim…</p>';
+  const r = await (await fetch("/api/tailor/" + n, {method:"POST"})).json();
+  let h = '<div class="card"><h2>' + esc(r.title) + '</h2>'
+    + '<div class="meta">' + r.supported + ' of ' + r.requirements
+    + ' requirements have resume evidence · drafts written by the ' + esc(r.generated_by)
+    + '</div>'
+    + '<table><tr><th>Branch</th><th>Status</th><th>Coverage</th><th>Grounded claims</th>'
+    + '<th>Words</th><th>Why it was cut</th></tr>';
+  for (const b of r.branches){
+    const cls = b.status === "winner" ? "winner" : (b.status === "pruned" ? "pruned" : "");
+    h += '<tr class="' + cls + '"><td>' + esc(b.id) + '</td><td>' + esc(b.status)
+      + '</td><td>' + esc(b.requirements) + '</td><td>' + esc(b.claims)
+      + '</td><td>' + esc(b.words) + '</td><td>' + esc(b.cut_reason || "") + '</td></tr>';
+  }
+  h += '</table>';
+
+  if (r.gaps.length){
+    h += '<div class="ev gap"><div class="req">Gaps — the posting asks for these and '
+      + 'the resume cannot support them, so nothing was written about them:</div>'
+      + r.gaps.map(g => '<div class="hit">· ' + esc(g) + '</div>').join("") + '</div>';
+  }
+
+  if (r.winner){
+    h += '<p class="meta" style="margin-top:12px"><strong>Strategy chosen:</strong> '
+      + esc(r.winner.strategy) + '</p><pre>' + esc(r.winner.draft) + '</pre>'
+      + '<div><a class="act" style="display:inline-block;text-decoration:none" href="/api/package/'
+      + encodeURIComponent(r.folder) + '/resume_tailored.docx">Download Word resume</a> '
+      + '<a class="act ghost" style="display:inline-block;text-decoration:none" href="/api/package/'
+      + encodeURIComponent(r.folder) + '/REVIEW.md">Review sheet</a></div>'
+      + '<div class="final"><strong>This is prepared, not sent.</strong> Download it, read it, '
+      + 'and apply on the employer\'s own site. Then record what you did, so the ranking learns:'
+      + '<div><button class="act" onclick="decide(' + n + ',\'approved\')">I sent this</button> '
+      + '<button class="act ghost" onclick="decide(' + n + ',\'rejected\')">I decided not to</button>'
+      + '</div><div id="decided" class="meta"></div></div>';
+  } else {
+    h += '<div class="ev gap"><div class="req">Every branch was pruned, so no package was '
+      + 'written. That is the safe outcome, and it is your decision what to do next.</div></div>';
+  }
+  $("pkg").innerHTML = h + '</div>';
+}
+
+async function decide(n, decision){
+  const r = await (await fetch("/api/decide/" + n + "?decision=" + decision, {method:"POST"})).json();
+  $("decided").textContent = "Recorded: " + r.recorded + ". Learned preferences now: "
+    + (Object.keys(r.learned_bias || {}).length ? JSON.stringify(r.learned_bias)
+                                                : "not enough decisions yet");
+}
+
+async function loadMemory(){
+  $("mem").innerHTML = '<p class="spin">Reading memory…</p>';
+  const r = await (await fetch("/api/memory")).json();
+  let h = '<div class="card"><h2>Long-term memory (SQLite)</h2><table>';
+  for (const [k, v] of Object.entries(r.stats)) h += '<tr><td>' + esc(k) + '</td><td>' + esc(v) + '</td></tr>';
+  h += '<tr><td>learned_bias</td><td>'
+    + esc(Object.keys(r.learned_bias || {}).length ? JSON.stringify(r.learned_bias)
+                                                  : "not enough decisions yet")
+    + '</td></tr></table>';
+  if (r.branches && r.branches.length){
+    h += '<h2 style="margin-top:16px">Branch audit trail</h2>'
+      + '<div class="meta">Pruned branches are kept on purpose. If you keep preferring a '
+      + 'strategy the system rejected, the rubric is wrong and this record proves it.</div><table>'
+      + '<tr><th>Posting</th><th>Branch</th><th>Status</th><th>Words</th><th>Cut reason</th></tr>';
+    for (const b of r.branches){
+      h += '<tr class="' + (b.status === "pruned" ? "pruned" : "") + '"><td>' + esc(b.posting || "")
+        + '</td><td>' + esc(b.branch_id || b.id) + '</td><td>' + esc(b.status)
+        + '</td><td>' + esc(b.words) + '</td><td>' + esc(b.cut_reason || "") + '</td></tr>';
+    }
+    h += '</table>';
+  }
+  $("mem").innerHTML = h + '</div>';
+}
+
+loadShortlist();
+</script>
+</body>
+</html>

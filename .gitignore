@@ -9,6 +9,7 @@ outputs/
 .idea/
 data/cache/jobpilot.db
 data/cache/index/
+data/cache/index-private/
 *.module2-backup*
 config.yaml.yours-*
 _notes_local/
@@ -17,3 +18,4 @@ WEEK2_NOTES.md
 CATCHUP_NOTES.md
 VERIFY.md
 scripts/capture_evidence.sh
+applications/

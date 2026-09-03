@@ -1,187 +1,186 @@
-# JobPilot - A Human-in-the-Loop Job Application Agent
+# JobPilot — A Human-in-the-Loop Job Application Agent
 
-CMU Agentic AI Program capstone project (Ying Wu, 2026).
+CMU School of Computer Science Executive Education, Agentic AI Program capstone
+(Ying Wu, 2026).
 
-JobPilot searches recent job openings, ranks them by fit against a user
-profile, tailors the user's resume to selected postings, and assembles
-application packages. A human reviews and confirms every package before
-anything is submitted; nothing is ever sent autonomously.
+JobPilot searches recent job postings, ranks them against a master resume,
+tailors a resume for the postings you approve, and assembles an application
+package. **It cannot submit anything.** There is no submit tool in the codebase,
+only a folder it writes to, so the last step is always a person.
 
-## Status
-Week 3: retrieval-grounded scoring. The master resume is chunked and indexed
-in a vector store (ChromaDB, with a dependency-free lexical fallback); each job
-description is split into requirement-sized chunks and matched against that
-index. Requirements with no supporting evidence above the similarity threshold
-are reported as explicit gaps instead of quietly averaging away, and LLM
-rationales are grounded in retrieved evidence rather than the whole resume.
-Earlier layers: search with resilience ladder (retry, Adzuna<->USAJobs switch,
-stale-marked cache fallback), dedupe memory, heuristic scoring.
+All data in this repository is synthetic. The persona "Jordan Lee" stands in for
+a real resume.
 
-## Quick start
-```bash
-python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-PYTHONPATH=src python -m jobpilot.cli index        # build the resume vector index
-PYTHONPATH=src python -m jobpilot.cli run          # offline demo, retrieval ON
-PYTHONPATH=src python -m jobpilot.cli run --no-rag # same run, retrieval OFF (comparison)
-PYTHONPATH=src python -m jobpilot.cli evidence 1   # show retrieved evidence per requirement
-PYTHONPATH=src python -m jobpilot.cli run --live --llm  # live + grounded LLM rationales
-PYTHONPATH=src python -m jobpilot.cli index --normalize # split compound bullets, report index health
-PYTHONPATH=src python -m jobpilot.cli tailor 1          # Tree-of-Thought tailoring for posting 1
-PYTHONPATH=src python -m jobpilot.cli tailor 1 --no-tot # single-draft baseline for comparison
-```
+---
 
-To use live data: copy `.env.example` to `.env`, add your free Adzuna keys
-(https://developer.adzuna.com/), and set `sources: [adzuna]` in `config.yaml`.
+## The problem
 
-## Architecture (current)
+Tailoring a resume properly for each posting takes about an hour, and a generic
+resume gets filtered out. The obvious fix is to automate applying — and that is
+the fix this project deliberately does not build. A bad job match wastes your
+time. A resume claiming experience you do not have goes out under your name and
+cannot be taken back. So JobPilot compresses the search work and keeps the
+responsibility where it belongs.
+
+## Architecture
+
 ```
 preferences.yaml ─┐
-                  ├─> search (cache | adzuna | usajobs) ─> normalize ─> dedupe vs seen-db
-master_resume.md ─┘        │
-      │                    v
-      └─> chunk + embed ─> vector index ─> per-requirement retrieval ─> grounded score
-                                                   │
-                                                   └─> evidence ─> LLM rationale (top N) (Module 2)
-master_resume.md ─┘
+                  ├─> Searcher   adzuna → usajobs → cache (marked stale)
+                  │              exact dedupe, then semantic near-duplicate collapse
+master_resume.md ─┤
+                  ├─> Matcher    JD split into requirements; resume evidence
+                  │              retrieved per requirement; coverage scored;
+                  │              unsupported requirements named as gaps
+                  │
+                  ▼
+            ══ YOU APPROVE WHICH POSTINGS GET TAILORED ══
+                  │
+                  ├─> Writer     3 strategies → 3 drafts (Tree-of-Thought)
+                  ├─> Verifier   every claim checked against the resume index;
+                  │              unsupported bullets removed; weak drafts pruned
+                  ├─> Reviewer   votes for one survivor; ties escalate
+                  │
+                  ▼
+            applications/<job>/  resume_tailored.md · .docx · REVIEW.md
+                  │
+            ══ YOU READ IT AND SEND IT YOURSELF ══
+                  │
+                  └─> SQLite     seen postings · decisions · learned preferences
+                                 · every branch with its cut reason
 ```
 
-## Roadmap (one layer per program module)
-| Module | Layer |
-|--------|-------|
-| 2 | DONE - Fit scoring/ranking + resilience ladder |
-| 3 | DONE - RAG scoring + SQLite memory + semantic dedupe |
-| 4 | DONE - Tree-of-Thought tailoring (BFS b=3, 2-stage evaluation) |
-| 5 | Multi-agent split: Searcher / Matcher / Writer / Reviewer |
-| 6 | Guardrails: confirmation gate, truthfulness checks, logging |
-| 7 | Evaluation, final report, presentation |
-
-## Data policy
-All profile data in this repository is synthetic. Real personal data lives
-only in `data/profile/private/`, which is gitignored.
-
-## Retrieval design (Module 3)
-
-| Choice | Value | Why |
+| Component | Runs on | What it decides |
 |---|---|---|
-| Indexed corpus | master resume, ~11 chunks | the only trustworthy source of the user's experience |
-| Resume chunking | one bullet / sentence per chunk | matches the granularity of a job requirement |
-| Query unit | JD split into ~28-word requirement chunks (max 10) | retrieve per requirement, not per posting |
-| Results per query | k = 4 | enough for a requirement stated several ways; small enough to stay precise |
-| Similarity floor | min_sim = 0.25 | below this, a requirement is reported as unsupported rather than falsely grounded |
-| Backends | ChromaDB (default) / lexical TF-IDF fallback | retrieval degrades instead of failing the run |
+| Searcher | code | Queries the boards, normalizes, works down the fallback ladder, collapses duplicates |
+| Matcher | retrieval (+ optional rationale from the large model) | Scores coverage and names gaps. Ranks and flags; never rewrites |
+| Writer | large model | Proposes three strategies, writes one draft each, from retrieved evidence only |
+| Verifier | code | Checks claims, prunes and repairs. The only part that can delete a draft |
+| Reviewer | small model, with a fallback list | Votes between drafts that already passed. Ties escalate, and a draft better on both coverage and grounding overrules the vote |
+| You | human | Approve postings, read the package, send the application |
 
-See `docs/retrieval_impact.txt` for the same postings scored with retrieval off and on.
+The rule behind that split: **how much a step may decide depends on whether its
+work can be checked.** Checking a claim against a resume is exact, so it runs in
+code. Choosing between drafts that already passed cannot be verified the same
+way, but a wrong choice only costs a weaker resume, so a small model decides.
+Anything that can be neither checked nor undone stays with the human.
 
-## Vector store choice: ChromaDB, with FAISS as the documented alternative
-
-| | ChromaDB (chosen) | FAISS (considered) |
-|---|---|---|
-| What it is | embedded vector database | similarity-search library |
-| Included | storage, metadata, local embedding model, persistence | index only - bring your own embeddings, id/text mapping, persistence |
-| Setup cost | ~6 lines to index and query | more wiring, plus a separate embedding model |
-| Strength | developer speed at small scale | ANN search over very large corpora; smaller install footprint |
-
-The indexed corpus is the master resume: ~11 chunks. Approximate nearest
-neighbour search is irrelevant at that size - brute-force cosine over 11
-vectors is microseconds - so the deciding factor was packaging, not speed.
-Chroma bundles the embedding model, metadata (section names), and on-disk
-persistence, which keeps the retrieval module small.
-
-FAISS becomes the better choice in two situations this project could reach:
-
-1. **Corpus growth** - if every job description ever seen is indexed rather
-   than only the resume, the corpus grows to hundreds of thousands of chunks.
-2. **Deployment size** - Chroma pulls in onnxruntime and related packages
-   (hundreds of MB). Free hosting tiers used in Modules 5-6 have size limits
-   where `faiss-cpu` + `sentence-transformers` is a lighter combination.
-
-Because structured data already lives in SQLite, a FAISS + SQLite pairing
-would be a clean swap: FAISS holds the vectors, SQLite holds the chunk text
-and metadata. The retrieval module isolates the store behind `open_store()`,
-so the change would be one new class, not a rewrite.
-
-## Memory design (Module 3)
-
-Two stores, split by the kind of question each answers:
-
-| Store | Holds | Question it answers |
-|---|---|---|
-| ChromaDB vector index | resume chunks | "what in my experience resembles this requirement?" (approximate) |
-| SQLite (`data/cache/jobpilot.db`) | postings seen, decisions, learned preferences, application status | "has this posting come up before, and what did I decide?" (exact) |
-
-SQLite tables: `postings_seen`, `decisions`, `prefs_learned`, `applications`.
-Learned preferences need >= 3 decisions on an attribute before they influence
-ranking (+/-5 points), so a single session cannot rewrite the profile.
+## Setup
 
 ```bash
-PYTHONPATH=src python -m jobpilot.cli decide 1 rejected --reason "onsite 3 days"
-PYTHONPATH=src python -m jobpilot.cli memory
+git clone https://github.com/Crazywy1990/jobpilot.git
+cd jobpilot
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+PYTHONPATH=src python -m jobpilot.cli index          # build the resume index
 ```
 
-See `docs/memory_impact.txt` for observed behavior.
+Everything below runs offline against cached synthetic postings. No API key is
+needed to review the project.
 
-## Semantic near-duplicate collapsing
+**Optional — live postings:** copy `.env.example` to `.env` and add free
+[Adzuna](https://developer.adzuna.com/) keys.
+**Optional — real model calls:** add `OPENROUTER_API_KEY` to `.env`. Without it,
+a deterministic offline generator is used, so every run is reproducible.
 
-Exact `title::company` dedupe misses the same job listed twice under different
-company strings (observed live: "PNC" and "PNC Bank" posting one role). The
-agent embeds `title + company + description`, greedily clusters postings above
-a similarity threshold, keeps the fullest description as the representative,
-and attaches the others as `also posted as` alternates. Merged twins are also
-written to `postings_seen`, so the alternate does not resurface next week.
+## Usage
 
-Thresholds are backend-specific by design (`config.yaml`): sentence embeddings
-score paraphrases ~0.90+, TF-IDF scores the same pair ~0.70.
-See `docs/dedupe_impact.txt`.
+### Web UI
 
-## Tree-of-Thought tailoring (Module 4)
-
-Branching is used for one step only: writing a tailored resume for an approved
-posting. Search, dedupe, memory, and scoring stay deterministic, because they
-have one correct answer and nothing to compare.
-
-```
-posting + retrieved evidence
-        |
-        v  one call proposes b=3 DISTINCT strategies (propose, not sample)
-   [s1]   [s2]   [s3]              <- level 1: thoughts
-     |      |      |
-     v      v      v  one draft each
-   [d1]   [d2]   [d3]              <- level 2: nodes
-     |      |      |
-     +--- stage 1 (no model): grounding gate + coverage >= 50%
-     |         unsupported claim  -> PRUNED (hard failure)
-     |         coverage too low   -> PRUNED
-     v
-   survivors --- stage 2 (model): critic ranks and votes
-                 ties: higher coverage -> shorter -> show the user both
+```bash
+PYTHONPATH=src uvicorn jobpilot.web:app --reload    # http://127.0.0.1:8000
 ```
 
-Only the deterministic checks may remove a branch. The critic can reorder
-survivors but never discard one, so a weak evaluator cannot silently throw away
-the best draft. Every branch, including pruned ones, is written to the
-`branches` table in SQLite with its scores and cut reason.
+Five tabs: the ranked shortlist with flags and gaps, the evidence behind any
+score, the prepared package with every Tree-of-Thought branch — including the
+pruned ones and why they were cut — plus a Word download, a Memory tab showing
+decisions and the branch audit trail, and a **Set up** tab
+that converts an uploaded `.docx` or `.pdf` résumé into the indexed format and
+collects your search preferences. Both show you what they worked out before
+anything is saved. Nothing on the page submits an application.
 
-| Setting (`config.yaml`) | Default | Meaning |
-|---|---|---|
-| `tot.breadth` | 3 | strategies proposed per posting |
-| `tot.depth` | 2 | strategy -> draft |
-| `tot.max_words` | 200 | length budget for a draft |
-| `tot.min_coverage` | 0.5 | prune drafts covering under half the supported requirements |
-| `tot.early_stop` | true | stop if the first draft is fully grounded and complete |
+Preferences can be typed into the form or described in a sentence — *"senior
+analytics roles in healthcare, remote or Pittsburgh, PA, at least 120k"* — which
+is parsed by pattern matching, not a model call, and fills the form for you to
+check. Saving re-scores the shortlist immediately.
 
-Cost: 5 model calls per approved posting (1 propose + 3 drafts + 1 vote), fewer
-with early stop. `models.tailor` uses the strong free model; `models.critic` can
-be a smaller one.
+### Command line
 
-See `docs/tot_impact.txt` for a recorded run with a branch pruned for inventing
-experience.
+```bash
+PYTHONPATH=src python -m jobpilot.cli index --normalize  # split compound bullets, report index health
+PYTHONPATH=src python -m jobpilot.cli run                # search, dedupe, score, rank
+PYTHONPATH=src python -m jobpilot.cli run --include-seen  # score reviewed postings again, marked
+PYTHONPATH=src python -m jobpilot.cli run --no-rag --include-seen  # same postings, retrieval off
+PYTHONPATH=src python -m jobpilot.cli run --live --llm   # live postings + grounded LLM rationales
+PYTHONPATH=src python -m jobpilot.cli evidence 1         # the evidence behind posting 1's score
+PYTHONPATH=src python -m jobpilot.cli tailor 1 --docx    # Tree-of-Thought tailoring + Word export
+PYTHONPATH=src python -m jobpilot.cli tailor 1 --no-tot  # single-draft baseline, for comparison
+PYTHONPATH=src python -m jobpilot.cli approve 1          # record that YOU sent it
+PYTHONPATH=src python -m jobpilot.cli memory             # decisions and learned preferences
+```
 
-## Resume normalization (answers Checkpoint 3.1 feedback)
+`JOBPILOT_MOCK=1` forces the offline generator even when a key is present.
 
-`index --normalize` splits compound bullets into one accomplishment each before
-indexing. The splitter may split and rephrase but never add: every produced
-chunk must be a subset of the original bullet's content terms, or the split is
-rejected. Indexing then prints an index health report (chunk count, median
-words, share of chunks carrying multiple action verbs) and warns when coverage
-scores should not be trusted.
+### Evaluation
+
+```bash
+PYTHONPATH=src python scripts/evaluate.py           # deterministic, no model calls
+PYTHONPATH=src python scripts/evaluate.py --llm     # same measures against real models
+```
+
+## Using it for a real job search
+
+See **[USING_IT.md](USING_IT.md)**. Short version: put your real resume in
+`data/profile/private/` (gitignored, and picked up automatically in preference
+to the synthetic persona), add Adzuna keys to `.env`, rebuild the index, and
+run. Read the privacy section first — with `--llm`, chunks of your resume are
+sent to a hosted model.
+
+## What to look at first
+
+| Path | What it shows |
+|---|---|
+| `docs/evaluation_results.txt` | Groundedness, invented figures, coverage, prune and repair rates over the fixed posting set |
+| `docs/retrieval_impact.txt` | The same postings scored with retrieval off, then on — the shortlist reorders |
+| `docs/tot_impact.txt` | One draft vs. three branches, captured earlier in the project; `evaluation_results.txt` has the current run |
+| `docs/dedupe_impact.txt` | "PNC" and "PNC Bank" collapsed into one review; similarity margins |
+| `docs/memory_impact.txt` | Three onsite rejections change next week's ranking (captured on an earlier, smaller posting set) |
+| `docs/sample_package/` | A prepared package: the tailored resume and the review sheet, with gaps and branches |
+| `src/jobpilot/tot.py` | The guardrails: grounding gate, exact-match number check, narration stripping, repair |
+
+## Guardrails
+
+- **No submit path.** A structural limit, not an instruction a model could ignore.
+- **Grounding gate.** Every bullet must be supported by a line in the real resume, or it is deleted.
+- **Numbers checked exactly.** A figure must appear in the resume word for word — "reduced effort by 40 percent" reads like a real resume line, and a meaning-based check would accept it.
+- **Postings validated.** A source returning mostly malformed postings is treated as broken rather than scored.
+- **Narration stripped.** Reasoning models narrate; in one run that narration was counted as resume bullets. It is removed before anything is scored.
+- **Fallback ladder.** A run finishes on cached postings when a board fails, and cached results are always marked stale.
+- **Index health check.** Warns when the resume produces chunks too poor to score against.
+- **Audit trail.** Every branch is stored with its cut reason, including the rejected ones.
+
+## Layout
+
+```
+src/jobpilot/       search · score · retrieval · tot · package · memory · normalize · cli · web
+data/profile/       synthetic resume and preferences
+data/cache/         cached postings used for reproducible runs
+docs/               evaluation results, before/after evidence, sample package
+scripts/evaluate.py the metrics run
+Dockerfile          demo image (offline generator, no key baked in)
+```
+
+Built with Python 3 and no agent framework — about 3,600 lines, so every
+guardrail is a line of code you can point at. Retrieval uses ChromaDB with
+all-MiniLM-L6-v2, falling back to a dependency-free TF-IDF store; memory is
+SQLite; model calls go to OpenRouter's free tier; the `.docx` writer is standard
+library only.
+
+## Limitations
+
+The evaluation set is eight synthetic postings — enough to show a layer changes
+behavior, not enough for a general claim. There is no automated test suite yet.
+Grounding is a similarity check, so a bullet that is technically supported but
+misleading for a particular employer still passes and depends on a person
+reading it. Resume evidence is sent to a hosted model, so a real user should
+know part of their document leaves their machine.

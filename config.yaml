@@ -7,15 +7,25 @@ models:
   # OpenRouter model for fit rationales (used only with --llm).
   rationale: nvidia/nemotron-3-ultra-550b-a55b:free
   rationale_top_n: 3
-  # Tree-of-Thought: strong model generates, smaller model can judge.
+  # Tree-of-Thought: strong model generates, smaller model judges.
   tailor: nvidia/nemotron-3-ultra-550b-a55b:free
-  critic: nvidia/nemotron-3-nano-30b-a3b:free
+  # A list, tried in order. Free-tier models get withdrawn without notice -
+  # nvidia/nemotron-3-nano-30b-a3b:free was removed mid-project and the
+  # Reviewer silently stopped voting, because a dead model and a model with
+  # no opinion both return nothing. The last entry is the writer's model:
+  # slower and less honest about cost, but it keeps the vote happening.
+  critic:
+    - nvidia/nemotron-3.5-lightning:free
+    - nvidia/nemotron-3-ultra-550b-a55b:free
 tot:
   breadth: 3                   # b - strategies proposed per posting
   depth: 2                     # strategy -> draft
   max_words: 200               # length budget for a draft (profile setting)
   min_coverage: 0.5            # prune a draft covering under half the supported requirements
   early_stop: true             # stop if the first draft covers everything and is grounded
+  repair: true                 # drop unsupported bullets instead of killing the branch
+  min_bullets: 3               # a repaired draft needs at least this many bullets to survive
+  min_grounded_ratio: 0.6      # prune drafts where under 60% of bullets are grounded             # stop if the first draft covers everything and is grounded
 dedupe:
   semantic: true               # collapse near-identical postings (same job, two listings)
   thresholds:                  # backend-specific: paraphrases score differently
@@ -27,8 +37,12 @@ retrieval:
   index_path: data/cache/index
   k: 4                         # resume chunks retrieved per JD requirement
   min_sim: 0.25                # below this, a requirement counts as unsupported
+resume:
+  word_budget: 550             # roughly one page; fills leftover space with real bullets
+  fill_remaining: true         # keep experience the posting did not ask for, unedited
 paths:
   preferences: data/profile/preferences.yaml
   master_resume: data/profile/master_resume.md
   cache: data/cache/sample_postings.json
+  applications: applications            # prepared packages land here, one folder per job
   memory_db: data/cache/jobpilot.db     # SQLite: seen postings, decisions, learned prefs

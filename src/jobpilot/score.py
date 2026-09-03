@@ -15,6 +15,7 @@ import re
 import requests
 
 from . import retrieval as rt
+from . import search as sm
 from .models import Posting, FitScore
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
@@ -125,7 +126,14 @@ def grounded_score(p: Posting, prefs: dict, resume_text: str, index_path: str,
 
     gaps = [r["requirement"] for r in recs if not r["evidence"]]
     flags = list(base.flags)
-    if gaps:
+    # A truncated description contains the company's introduction, not its
+    # requirements, so "unsupported requirements" would be counting the wrong
+    # thing. Say the description is incomplete instead of implying the resume
+    # fell short of it.
+    truncated = sm.looks_truncated(p.description)
+    if truncated:
+        flags.append("description_truncated")
+    elif gaps:
         flags.append(f"{len(gaps)}_unsupported_requirements")
 
     top = max(recs, key=lambda r: r["best_sim"])

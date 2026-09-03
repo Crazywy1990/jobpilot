@@ -18,6 +18,7 @@ from dotenv import load_dotenv
 
 from . import memory as mem
 from . import normalize as nz
+from . import package as pkg
 from . import retrieval as rt
 from . import tot as tt
 from . import score as sc
@@ -30,10 +31,51 @@ def _open_memory(cfg):
     return mem.Memory(str(ROOT / cfg["paths"]["memory_db"]))
 
 
+def profile_paths(cfg) -> tuple[Path, Path, bool]:
+    """Where to read the resume and preferences from.
+
+    `data/profile/private/` is gitignored. If a file exists there it wins, so
+    a real resume can sit beside the synthetic one without any risk of being
+    committed to a public repository. The synthetic persona stays the default,
+    which is what makes the repo safe to publish.
+    """
+    resume = ROOT / cfg["paths"]["master_resume"]
+    prefs = ROOT / cfg["paths"]["preferences"]
+    if os.getenv("JOBPILOT_PUBLIC_PROFILE"):
+        # Force the synthetic persona even when a private one exists. Published
+        # evidence has to be reproducible by someone else, and must not carry
+        # a real resume or real salary expectations into a public file.
+        return resume, prefs, False
+    private = ROOT / "data" / "profile" / "private"
+    p_resume, p_prefs = private / resume.name, private / prefs.name
+    using_private = p_resume.exists()
+    return (p_resume if using_private else resume,
+            p_prefs if p_prefs.exists() else prefs,
+            using_private)
+
+
+def index_for(cfg, private: bool) -> str:
+    """Each profile gets its own index.
+
+    One shared index directory makes it possible to score a resume against an
+    index built from a different one - the numbers look ordinary and are
+    against the wrong document. Keeping them apart means switching profiles
+    can never silently reuse the wrong index.
+    """
+    path = cfg["retrieval"]["index_path"]
+    return f"{path}-private" if private else path
+
+
 def _cfg():
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text())
-    prefs = yaml.safe_load((ROOT / cfg["paths"]["preferences"]).read_text())
-    resume = (ROOT / cfg["paths"]["master_resume"]).read_text()
+    resume_path, prefs_path, private = profile_paths(cfg)
+    if private:
+        print("  [profile] using your private resume from data/profile/private/ "
+              "(gitignored, never committed)")
+    cfg = dict(cfg, retrieval=dict(cfg["retrieval"],
+                                   index_path=index_for(cfg, private)))
+    prefs = yaml.safe_load(prefs_path.read_text())
+    resume = resume_path.read_text()
     return cfg, prefs, resume
 
 
@@ -69,14 +111,22 @@ def _load_postings(cfg, prefs, live):
     return postings, False
 
 
-def cmd_run(live: bool, llm: bool, no_rag: bool) -> int:
+def cmd_run(live: bool, llm: bool, no_rag: bool, include_seen: bool = False) -> int:
     cfg, prefs, resume = _cfg()
     print("\n=== JobPilot run ===")
     postings, fresh = _load_postings(cfg, prefs, live)
 
     memory = _open_memory(cfg)
-    new, dup = sm.dedupe(postings, memory.seen_keys())
-    print(f"  {len(new)} new after exact dedupe ({len(dup)} already seen/duplicate)")
+    seen_before = memory.seen_keys()
+    # A weekly run should not resurface postings already reviewed. A
+    # comparison run should, or the second run scores an empty list and the
+    # two shortlists cannot be compared at all.
+    new, dup = sm.dedupe(postings, set() if include_seen else seen_before)
+    if include_seen:
+        print(f"  {len(new)} postings after exact dedupe ({len(dup)} exact duplicate(s) "
+              f"removed); --include-seen: postings already reviewed are kept and marked")
+    else:
+        print(f"  {len(new)} new after exact dedupe ({len(dup)} already seen/duplicate)")
 
     ddcfg = cfg.get("dedupe", {})
     if ddcfg.get("semantic", True) and len(new) > 1:
@@ -131,10 +181,17 @@ def cmd_run(live: bool, llm: bool, no_rag: bool) -> int:
                 fs.rationale += f" | memory adj {adj:+.1f}"
         ranked.sort(key=lambda t: t[1].score, reverse=True)
 
+    if not ranked:
+        print("\n  Ranked shortlist (0 postings): every posting has already been "
+              "reviewed.\n  This is memory working, not a failure. To score them "
+              "again anyway:\n    ... cli run --include-seen\n")
+        return 0
+
     print(f"\n  Ranked shortlist ({len(ranked)} postings):\n")
     for i, (p, fs) in enumerate(ranked, 1):
         flag_s = f"  !! {', '.join(fs.flags)}" if fs.flags else ""
-        print(f"  {i}. [{fs.score:5.1f}] {p.title} - {p.company} ({p.location}){flag_s}")
+        mark = "  (already reviewed)" if p.dedupe_key() in seen_before else ""
+        print(f"  {i}. [{fs.score:5.1f}] {p.title} - {p.company} ({p.location}){flag_s}{mark}")
         print(f"       {fs.rationale}")
         if getattr(p, "duplicates", None):
             print(f"       also posted as: " +
@@ -189,6 +246,23 @@ def cmd_decide(n: int, decision: str, reason: str) -> int:
     return 0
 
 
+def cmd_decide_package(n: int, decision: str, reason: str) -> int:
+    """Record what you actually did with a prepared package."""
+    cfg, prefs, _ = _cfg()
+    postings = sm.search_cache(str(ROOT / cfg["paths"]["cache"]), prefs)
+    if not 1 <= n <= len(postings):
+        print(f"pick 1..{len(postings)}")
+        return 1
+    p = postings[n - 1]
+    memory = _open_memory(cfg)
+    memory.record_decision(p, "approved" if decision == "approve" else "rejected", reason)
+    memory.set_status(p.dedupe_key(), "submitted" if decision == "approve" else "declined")
+    print(f"\n  recorded: {decision} - {p.title} at {p.company}"
+          + (f" ({reason})" if reason else ""))
+    print(f"  learned preferences now: {memory.learned_bias() or 'not enough evidence yet'}\n")
+    return 0
+
+
 def cmd_memory() -> int:
     cfg, _, _ = _cfg()
     memory = _open_memory(cfg)
@@ -200,7 +274,7 @@ def cmd_memory() -> int:
     return 0
 
 
-def cmd_tailor(n: int, no_tot: bool, no_early_stop: bool) -> int:
+def cmd_tailor(n: int, no_tot: bool, no_early_stop: bool, docx: bool) -> int:
     """Run Tree-of-Thought tailoring for one posting from the cached shortlist."""
     cfg, prefs, resume = _cfg()
     postings = sm.search_cache(str(ROOT / cfg["paths"]["cache"]), prefs)
@@ -234,7 +308,7 @@ def cmd_tailor(n: int, no_tot: bool, no_early_stop: bool) -> int:
         if not draft:
             print("  no draft produced (is OPENROUTER_API_KEY set?)\n")
             return 1
-        sup, total, unsup = tt.grounding_check(draft, str(index_dir), rcfg)
+        sup, total, unsup, _ = tt.grounding_check(draft, str(index_dir), rcfg, resume)
         hit, tot_reqs = tt.coverage_check(draft, evidence)
         print(f"\n{draft}\n")
         print(f"  grounded claims {sup}/{total}, coverage {hit}/{tot_reqs}"
@@ -244,7 +318,7 @@ def cmd_tailor(n: int, no_tot: bool, no_early_stop: bool) -> int:
 
     if no_early_stop:
         cfg = dict(cfg, tot=dict(cfg["tot"], early_stop=False))
-    winner, branches = tt.tailor(p, evidence, cfg, generator=gen)
+    winner, branches = tt.tailor(p, evidence, cfg, generator=gen, resume_text=resume)
     memory = _open_memory(cfg)
     memory.record_branches(p, branches)
 
@@ -252,13 +326,29 @@ def cmd_tailor(n: int, no_tot: bool, no_early_stop: bool) -> int:
     for b in branches:
         r = b.to_row()
         mark = {"winner": "WINNER", "ranked": "kept  ", "pruned": "pruned"}.get(r["status"], r["status"])
+        note = f"  <- {r['cut_reason']}" if r["cut_reason"] else (
+            f"  (repaired: {r['removed']} bullet(s) dropped)" if r["removed"] else "")
         print(f"    {r['id']}  {mark}  coverage {r['requirements']}  "
-              f"claims {r['claims']}  {r['words']}w"
-              + (f"  <- {r['cut_reason']}" if r["cut_reason"] else ""))
+              f"claims {r['claims']}  {r['words']}w{note}")
     if winner:
         print(f"\n  Selected strategy: {winner.strategy}\n")
         print(winner.draft)
-        print("\n  Nothing is submitted. Approve or reject this package yourself.\n")
+        out_root = ROOT / cfg["paths"].get("applications", "applications")
+        folder = pkg.write_package(p, winner, branches, evidence, resume, cfg,
+                                   str(out_root))
+        if docx:
+            path = pkg.to_docx((folder / "resume_tailored.md").read_text(),
+                               str(folder / "resume_tailored.docx"))
+            print(f"\n  Word version: {Path(path).name}")
+        rel = folder.relative_to(ROOT)
+        memory.set_status(p.dedupe_key(), "prepared")
+        print(f"\n  Package written to {rel}/")
+        print(f"    resume_tailored.md  - the document, experience bullets tailored,")
+        print(f"                          contact, skills and education copied as-is")
+        print(f"    REVIEW.md           - strategy, branches, gaps, and a checklist")
+        print("\n  Status: PREPARED, not submitted. Read it, then run:")
+        print(f"    ... cli approve {n}     (you sent it)")
+        print(f"    ... cli reject {n} --reason \"...\"   (you decided not to)\n")
     else:
         print("\n  No draft survived the checks. Nothing to review.\n")
     return 0
@@ -307,6 +397,9 @@ def main() -> int:
     rp.add_argument("--live", action="store_true")
     rp.add_argument("--llm", action="store_true")
     rp.add_argument("--no-rag", action="store_true", help="disable retrieval (comparison)")
+    rp.add_argument("--include-seen", action="store_true",
+                    help="score postings already reviewed too, marked as such "
+                         "(needed to compare two runs over the same postings)")
     ep = sub.add_parser("evidence", help="show retrieval detail for a cached posting")
     ep.add_argument("n", type=int)
     dp = sub.add_parser("decide", help="record approve/reject on a cached posting")
@@ -314,24 +407,33 @@ def main() -> int:
     dp.add_argument("decision", choices=["approved", "rejected"])
     dp.add_argument("--reason", default="")
     sub.add_parser("memory", help="show long-term memory stats")
+    ap_ = sub.add_parser("approve", help="record that you sent a prepared package")
+    ap_.add_argument("n", type=int)
+    ap_.add_argument("--reason", default="")
+    rj = sub.add_parser("reject", help="record that you decided not to send it")
+    rj.add_argument("n", type=int)
+    rj.add_argument("--reason", default="")
     tp = sub.add_parser("tailor", help="Tree-of-Thought tailoring for one posting")
     tp.add_argument("n", type=int)
     tp.add_argument("--no-tot", action="store_true", help="single draft baseline")
     tp.add_argument("--no-early-stop", action="store_true",
                     help="expand every branch even if the first draft passes")
+    tp.add_argument("--docx", action="store_true", help="also write a Word version")
     a = ap.parse_args()
     if a.cmd == "index":
         return cmd_index(a.normalize)
     if a.cmd == "run":
-        return cmd_run(a.live, a.llm, a.no_rag)
+        return cmd_run(a.live, a.llm, a.no_rag, a.include_seen)
     if a.cmd == "evidence":
         return cmd_evidence(a.n)
     if a.cmd == "decide":
         return cmd_decide(a.n, a.decision, a.reason)
     if a.cmd == "memory":
         return cmd_memory()
+    if a.cmd in ("approve", "reject"):
+        return cmd_decide_package(a.n, a.cmd, a.reason)
     if a.cmd == "tailor":
-        return cmd_tailor(a.n, a.no_tot, a.no_early_stop)
+        return cmd_tailor(a.n, a.no_tot, a.no_early_stop, a.docx)
     return 1
 
 

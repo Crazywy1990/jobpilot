@@ -26,26 +26,125 @@ from pathlib import Path
 # ------------------------------------------------------------------ chunking
 
 def chunk_resume(text: str) -> list[dict]:
-    """Split a markdown resume into bullet/section chunks."""
-    chunks, section = [], ""
+    """Split a markdown resume into bullet/section chunks.
+
+    Bullets are already one idea each, so they chunk one-to-one. Prose is
+    different: a summary paragraph is usually hard-wrapped across several
+    source lines, and chunking line by line produces fragments that start
+    mid-sentence. Those fragments still retrieve, so they end up quoted as
+    evidence and drafted into a resume as bullets beginning with "and".
+    Wrapped lines are joined back into a paragraph first, then split on
+    sentence boundaries.
+    """
+    chunks, section, buf = [], "", []
+
+    def add(text: str) -> None:
+        """One chunk, unless it is a long list - then several.
+
+        A skills line has no sentence boundaries, so splitting on full stops
+        leaves the whole list as one chunk. Its embedding is then an average
+        of thirty unrelated tools: it matches many requirements weakly and can
+        outrank the specific bullet that should have won. Splitting on commas
+        keeps each group of skills retrievable on its own.
+        """
+        words = text.split()
+        # Resumes separate list items with whatever the author liked: commas,
+        # semicolons, middle dots, pipes, bullets. Splitting on commas alone
+        # leaves the others as one long chunk.
+        parts = [p.strip(" -–—") for p in re.split(r"[,;·•|]+", text) if p.strip(" -–—")]
+        if len(words) <= 45 or len(parts) < 4:
+            if len(words) >= 6:
+                chunks.append({"text": text, "section": section})
+            return
+        group: list[str] = []
+        for part in parts:
+            group.append(part)
+            if len(" ".join(group).split()) >= 10:
+                chunks.append({"text": ", ".join(group), "section": section})
+                group = []
+        if group:
+            chunks.append({"text": ", ".join(group), "section": section})
+
+    def flush() -> None:
+        if not buf:
+            return
+        paragraph = " ".join(buf).strip()
+        buf.clear()
+        for sentence in re.split(r"(?<=[.!?])\s+", paragraph):
+            sentence = sentence.strip()
+            if len(sentence.split()) >= 6:
+                add(sentence)
+
     for raw in text.splitlines():
         line = raw.strip()
         if not line:
+            flush()
             continue
         if line.startswith("#"):
+            flush()
             section = line.lstrip("# ").strip()
             continue
         if line.startswith(("-", "*")):
+            flush()
             body = line.lstrip("-* ").strip()
             if len(body.split()) >= 4:
                 chunks.append({"text": body, "section": section})
-        elif len(line.split()) >= 6:
-            chunks.append({"text": line, "section": section})
+        else:
+            buf.append(line)
+    flush()
     return [dict(c, id=f"r{i}") for i, c in enumerate(chunks)]
 
 
+REQUIREMENT_SIGNALS = (
+    "experience", "years", "proficien", "familiar", "knowledge", "ability to",
+    "skills", "expertise", "background in", "understanding of", "hands-on",
+    "degree", "bachelor", "master", "phd", "you will", "you'll", "responsible for",
+    "demonstrated", "track record", "comfortable with", "working with",
+    "design", "build", "develop", "implement", "collaborate", "partner with",
+    "own the", "deliver", "analy", "model", "pipeline", "required", "preferred",
+    "qualification", "must have", "nice to have", "we are looking",
+)
+
+BOILERPLATE_SIGNALS = (
+    "equal opportunity", "eeo", "affirmative action", "without regard to",
+    "reasonable accommodation", "background check", "e-verify",
+    "our mission", "we believe", "is a technology company", "founded in",
+    "headquarter", "privacy policy", "click here", "apply now", "learn more at",
+    "benefits include", "perks", "401", "paid time off", "parental leave",
+    "compensation range", "salary range", "base pay", "bonus", "equity",
+    "full time", "part time", "req ", "requisition", "job id", "http",
+    "diversity", "inclusion", "veteran", "disability",
+)
+
+
+def _requirement_score(chunk: str) -> int:
+    """How much this chunk looks like something the candidate must satisfy.
+
+    Real postings open with office lists, a requisition number and a paragraph
+    about the company's mission, and the requirements appear well below. Taking
+    the first chunks therefore feeds the Writer the company's marketing copy as
+    if it were the job's requirements - it then writes bullets about nothing in
+    particular, and every one of them fails the grounding check. Boilerplate is
+    scored down and requirement language scored up, so the chunks that reach
+    the Matcher are the ones a candidate could actually be measured against.
+    """
+    low = chunk.lower()
+    score = sum(2 for s in REQUIREMENT_SIGNALS if s in low)
+    score -= sum(3 for s in BOILERPLATE_SIGNALS if s in low)
+    # A run of "City, State" pairs is an office list, not a requirement.
+    score -= 2 * len(re.findall(r"[A-Z][a-z]+,\s+[A-Z][a-z]+", chunk))
+    if re.search(r"\b[A-Z]{1,2}\d{5,}\b", chunk):        # requisition numbers
+        score -= 4
+    return score
+
+
 def chunk_jd(text: str, max_words: int = 28, max_chunks: int = 10) -> list[str]:
-    """Split a job description into requirement-sized pieces."""
+    """Split a job description into requirement-sized pieces.
+
+    Chunks are ranked by how much they read like a requirement, and the best
+    are returned in their original order. Position alone is not a good guide:
+    in a real posting the first paragraph is almost never a requirement.
+    """
     text = re.sub(r"<[^>]+>", " ", text)
     parts = re.split(r"(?<=[.!?;])\s+|\n+|•", text)
     out, buf = [], ""
@@ -61,7 +160,18 @@ def chunk_jd(text: str, max_words: int = 28, max_chunks: int = 10) -> list[str]:
             buf = p
     if len(buf.split()) >= 5:
         out.append(buf)
-    return out[:max_chunks]
+
+    if not out:
+        return out
+    scored = [(i, _requirement_score(c)) for i, c in enumerate(out)]
+    wanted = [i for i, s in scored if s > 0]
+    # If nothing scores as a requirement the posting is probably terse rather
+    # than boilerplate-heavy, so fall back to the best of what there is
+    # instead of returning nothing.
+    if len(wanted) < 3:
+        wanted = [i for i, _ in sorted(scored, key=lambda t: -t[1])[:max_chunks]]
+    best = sorted(wanted, key=lambda i: -_requirement_score(out[i]))[:max_chunks]
+    return [out[i] for i in sorted(best)]
 
 
 # ---------------------------------------------------------------- embedders
