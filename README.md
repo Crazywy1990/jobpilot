@@ -168,6 +168,7 @@ data/cache/         cached postings used for reproducible runs
 docs/               evaluation results, before/after evidence, sample package
 scripts/evaluate.py the metrics run
 Dockerfile          demo image (offline generator, no key baked in)
+render.yaml         free-tier deployment for the public demo; see DEPLOY.md
 ```
 
 Built with Python 3 and no agent framework — about 3,600 lines, so every

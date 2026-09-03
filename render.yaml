@@ -1,0 +1,15 @@
+# Render blueprint for the public demo.
+#
+# No OPENROUTER_API_KEY is set here on purpose. Without it the app runs the
+# deterministic offline generator, so the demo is free, reproducible, and
+# cannot call out to a model.
+services:
+  - type: web
+    name: jobpilot
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /
+    envVars:
+      - key: JOBPILOT_DEMO
+        value: "1"
