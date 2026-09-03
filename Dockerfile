@@ -4,12 +4,13 @@
 # generator: the demo is reproducible, costs nothing, and cannot call out.
 FROM python:3.11-slim
 
-# HF_HOME is inside the image, not /tmp, so the embedding model is downloaded
-# once at build time rather than on a visitor's first request.
+# HOME is what matters here. ChromaDB ignores HF_HOME and hardcodes its model
+# cache to Path.home()/".cache"/"chroma", so pointing HOME at /app is what puts
+# the downloaded embedding model somewhere the runtime user can read.
 ENV PYTHONUNBUFFERED=1 \
     PYTHONPATH=/app/src \
+    HOME=/app \
     HF_HOME=/app/.cache/hf \
-    SENTENCE_TRANSFORMERS_HOME=/app/.cache/hf \
     JOBPILOT_DEMO=1
 
 WORKDIR /app
@@ -35,7 +36,7 @@ RUN python -m jobpilot.cli index && \
 
 # The app writes the index, the SQLite memory database, and prepared packages,
 # and the host may run the container as a non-root user.
-RUN mkdir -p applications data/cache && \
+RUN mkdir -p applications data/cache .cache && \
     chmod -R 777 /app/applications /app/data /app/.cache
 
 # Render sets $PORT; Hugging Face Spaces expects 7860.
