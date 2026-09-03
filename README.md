@@ -167,6 +167,8 @@ data/profile/       synthetic resume and preferences
 data/cache/         cached postings used for reproducible runs
 docs/               evaluation results, before/after evidence, sample package
 scripts/evaluate.py the metrics run
+scripts/freeze_index.py  records ChromaDB's results so the 512 MB demo host can
+                    replay them instead of loading the model; see DEPLOY.md
 Dockerfile          demo image (offline generator, no key baked in)
 render.yaml         free-tier deployment for the public demo; see DEPLOY.md
 ```

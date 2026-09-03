@@ -1,0 +1,15 @@
+# Runtime dependencies for the public demo image.
+#
+# Deliberately no chromadb. The demo host has 512 MB of RAM and loading the
+# sentence-transformer model there gets the process killed. Instead the image
+# ships data/cache/frozen_index.json - ChromaDB's own results, recorded by
+# scripts/freeze_index.py on a machine that has the model - and replays them,
+# so the demo produces the same numbers as the report on a fraction of the RAM.
+requests>=2.31
+python-dotenv>=1.0
+pyyaml>=6.0
+
+fastapi>=0.110
+uvicorn>=0.27
+python-multipart>=0.0.9
+pdfminer.six>=20221105

@@ -1,0 +1,18 @@
+# Render builds from a clone of the public repo, so this mainly protects a
+# local `docker build`, where the working folder still holds the real resume.
+data/profile/private/
+data/cache/index/
+data/cache/index-private/
+data/cache/jobpilot.db
+applications/
+.env
+_notes_local/
+
+.git/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.DS_Store
+docs/
+outputs/

@@ -253,7 +253,9 @@ class LexicalStore:
         q = self.embedder([text])[0]
         sims = [TfidfEmbedder.cosine(q, v) for v in self.vecs]
         order = sorted(range(len(sims)), key=lambda i: -sims[i])[:k]
-        return [dict(self.docs[i], sim=round(sims[i], 3)) for i in order]
+        out = [dict(self.docs[i], sim=round(sims[i], 3)) for i in order]
+        _record_query(text, k, out)
+        return out
 
 
 class ChromaStore:
@@ -280,7 +282,92 @@ class ChromaStore:
             out.append({"id": r["ids"][0][i], "text": doc,
                         "section": (r["metadatas"][0][i] or {}).get("section", ""),
                         "sim": round(1 - r["distances"][0][i], 3)})
+        _record_query(text, k, out)
         return out
+
+
+class FrozenStore:
+    """Replays ChromaDB results recorded on a machine that could embed.
+
+    The public demo runs on a 512 MB host, where loading the sentence-transformer
+    model gets the process killed. The alternative was the TF-IDF fallback, but
+    that is a different similarity measure, so the demo would have quietly
+    disagreed with the numbers in the report.
+
+    The demo is a fixed resume and a fixed set of cached postings scored by a
+    deterministic generator, so every text that will ever be embedded is known
+    ahead of time. They are embedded once, on a machine with the model, and the
+    *results* are recorded rather than the vectors - no similarity maths is
+    reimplemented here, so replay cannot drift from what ChromaDB returned.
+
+    A query that was not recorded falls back to the lexical store and is
+    counted, so a gap shows up as a countable miss rather than a silent
+    change of backend.
+    """
+
+    def __init__(self, frozen: dict, fallback: "LexicalStore"):
+        self.queries = frozen.get("queries", {})
+        self.fallback = fallback
+        self.misses: list[str] = []
+
+    @staticmethod
+    def key(text: str, k: int) -> str:
+        return hashlib.sha1(f"{k}\n{text}".encode()).hexdigest()
+
+    def rebuild(self, chunks: list[dict]):
+        raise RuntimeError("the frozen store is read-only; rebuild it with "
+                           "scripts/freeze_index.py on a machine with the model")
+
+    def query(self, text: str, k: int = 4) -> list[dict]:
+        hit = self.queries.get(self.key(text, k))
+        if hit is not None:
+            return [dict(h) for h in hit]
+        self.misses.append(text[:80])
+        print(f"  [frozen] MISS, falling back to lexical: {text[:60]!r}")
+        return self.fallback.query(text, k=k)
+
+
+FROZEN_FILE = "frozen_index.json"
+
+
+def frozen_path(index_path: str) -> Path:
+    """The frozen artifact lives beside the cache, not inside the index dir,
+    because the index dir is gitignored and this one is meant to be committed."""
+    return Path(index_path).parent / FROZEN_FILE
+
+
+def frozen_enabled() -> bool:
+    """Opt-in, so a local run is never silently served from the recording."""
+    import os
+    return bool(os.getenv("JOBPILOT_FROZEN"))
+
+
+def load_frozen(index_path: str) -> dict | None:
+    p = frozen_path(index_path)
+    if not p.exists():
+        return None
+    try:
+        return json.loads(p.read_text())
+    except Exception:
+        return None
+
+
+# Set by scripts/freeze_index.py while it records. None during normal runs.
+_RECORDER: dict | None = None
+
+
+def _record_query(text: str, k: int, hits: list[dict]) -> None:
+    if _RECORDER is not None:
+        # sim can arrive as numpy float32 depending on the backend.
+        _RECORDER["queries"][FrozenStore.key(text, k)] = [
+            dict(h, sim=float(h["sim"])) for h in hits]
+
+
+def _record_vector(text: str, vec) -> None:
+    """ChromaDB hands back numpy float32, which json cannot write."""
+    if _RECORDER is not None:
+        key = hashlib.sha1(text.encode()).hexdigest()
+        _RECORDER["vectors"][key] = [float(x) for x in vec]
 
 
 MARKER = "backend.txt"
@@ -305,6 +392,14 @@ def open_store(index_path: str, prefer: str = "chroma"):
     A marker file records which backend built the index so queries always use
     the matching one.
     """
+    if frozen_enabled():
+        frozen = load_frozen(index_path)
+        if frozen:
+            fallback = LexicalStore(index_path)
+            if not fallback.docs:
+                fallback.rebuild(frozen.get("chunks", []))
+            return FrozenStore(frozen, fallback), "chromadb (precomputed)"
+
     marker = _marker_path(index_path)
     if marker.exists():
         prefer = "chroma" if marker.read_text().strip() == "chromadb" else "lexical"
@@ -430,17 +525,29 @@ def _embed_for_dedupe(texts: list[str], index_path: str | None, prefer: str):
     fitted on the postings themselves when no sentence-transformer backend is
     available.
     """
+    def cos(a, b):
+        num = sum(x * y for x, y in zip(a, b))
+        na = math.sqrt(sum(x * x for x in a)) or 1.0
+        nb = math.sqrt(sum(x * x for x in b)) or 1.0
+        return num / (na * nb)
+
+    if frozen_enabled() and index_path:
+        frozen = load_frozen(index_path) or {}
+        cached = frozen.get("vectors", {})
+        keys = [hashlib.sha1(t.encode()).hexdigest() for t in texts]
+        # All or nothing: mixing recorded vectors with TF-IDF ones would put
+        # two incomparable scales either side of the same threshold.
+        if all(key in cached for key in keys):
+            return [cached[key] for key in keys], cos, "semantic"
+
     if prefer == "chroma" and index_path:
         try:
             import chromadb
             from chromadb.utils import embedding_functions
             ef = embedding_functions.DefaultEmbeddingFunction()
             vecs = ef(texts)
-            def cos(a, b):
-                num = sum(x * y for x, y in zip(a, b))
-                na = math.sqrt(sum(x * x for x in a)) or 1.0
-                nb = math.sqrt(sum(x * x for x in b)) or 1.0
-                return num / (na * nb)
+            for text, vec in zip(texts, vecs):
+                _record_vector(text, vec)
             return vecs, cos, "semantic"
         except Exception:
             pass
